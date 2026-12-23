@@ -98,6 +98,9 @@ class PilotRulesTest {
         assertEquals(null, PilotRules.unproved("Settings is open.", wrong))
         // Xiaomi's calculator: the result can be tapped, so it is listed as a button. The key 9 still proves nothing.
         assertEquals(null, PilotRules.unproved("5 + 4 = 9", "button \"= 9\"\nbutton \"9\""))
+        // "#9" is a place in our list: it proves nothing.
+        assertEquals("9", PilotRules.unproved("5 + 4 = 9", "#9 button \"Clear\"\ntext \"55\""))
+        assertEquals(null, PilotRules.unproved("5 + 4 = 9", "#3 button \"= 9\""))
         assertEquals("9", PilotRules.unproved("5 + 4 = 9", "#3 button \"9\"\nbutton \"= 55\""))
     }
 }

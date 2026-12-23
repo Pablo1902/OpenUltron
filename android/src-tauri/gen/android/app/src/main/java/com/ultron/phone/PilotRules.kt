@@ -13,12 +13,13 @@ object PilotRules {
     private val RESULT = Regex("""(?:=|\b(?:is|equals|shows?))\s*(-?\d[\d,.]*)""", RegexOption.IGNORE_CASE)
     // A key of a keypad: its whole name is a number. A result can be a button too ("= 9" on Xiaomi's calculator).
     private val KEY = Regex("""^(#\d+ )?(button|switch) "\d+"""")
+    private val ID = Regex("""^#\d+ """) // its place in our list, not something on the screen
     private fun number(t: String) = t.replace(",", "").trimEnd('.')
 
     /** "5 + 4 = 9", but the display says 55: the 9 nobody can see, or null. The key 9 on a keypad doesn't count. */
     fun unproved(summary: String, screen: String): String? {
         val said = RESULT.findAll(summary).lastOrNull()?.groupValues?.get(1)?.let(::number) ?: return null
-        val shown = screen.lines().filterNot { KEY.containsMatchIn(it.trim()) }.flatMap { l -> Regex("""-?\d[\d,.]*""").findAll(l).map { number(it.value) } }
+        val shown = screen.lines().filterNot { KEY.containsMatchIn(it.trim()) }.flatMap { l -> Regex("""-?\d[\d,.]*""").findAll(l.trim().replace(ID, "")).map { number(it.value) } }
         return said.takeIf { it !in shown }
     }
 
