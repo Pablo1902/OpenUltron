@@ -184,6 +184,7 @@ def _unverified_spoken_reply(
         ),
         "",
     )
+    last = languages.plain(last)
     # Only what _approved would act on: a yes, or a yes restating a PC action.
     runs = _YES.match(last) or (
         draft.get("kind") == "pc" and _restates(last, draft.get("say", ""))
@@ -1127,6 +1128,7 @@ def _announce(d: dict[str, Any]) -> str:
 
 def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
     """Handle a pending draft/action. Returns the reply, or None to continue normally."""
+    last = languages.plain(last)
     tool = draft.get("tool", "draft_email" if draft.get("kind") != "pc" else "")
     approves = _YES.match(last) or (
         draft.get("kind") == "pc" and _restates(last, draft.get("say", ""))

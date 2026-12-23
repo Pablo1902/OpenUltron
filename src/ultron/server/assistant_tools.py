@@ -180,7 +180,7 @@ NAMES = {t["function"]["name"] for t in TOOLS}
 
 
 def _asked(said: str, pattern: str) -> bool:
-    return re.search(pattern, said or "", re.I) is not None
+    return re.search(pattern, languages.plain(said or ""), re.I) is not None
 
 
 def _untrusted(source: str, data: Any) -> dict[str, Any]:
