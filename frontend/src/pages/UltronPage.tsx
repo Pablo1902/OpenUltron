@@ -1024,6 +1024,17 @@ export function UltronPage() {
         if (runId !== runIdRef.current) return;
         image = visionFrame.grab();
       }
+      if (!image && onPhone() && visionRef.current) {
+        // No permission, or another app holds the camera: say so, or the AI answers without a picture.
+        const blind = 'My camera shows me nothing. Allow the camera for Ultron in Android’s settings, or close it and open it again.';
+        historyRef.current.pop(); // nobody answered this question
+        say({ role: 'ultron', text: blind });
+        go('speaking');
+        await playBrowser(blind, runId);
+        if (runId !== runIdRef.current) return;
+        abortRef.current = null;
+        return resume();
+      }
       const body = { model: s.model, messages, temperature: 0.6, max_tokens: s.replyStyle === 'short' ? 300 : 900 };
       const routes: Array<[string, object, HeadersInit]> = !isSynced()
         ? [] // the phone's own brains answer below
