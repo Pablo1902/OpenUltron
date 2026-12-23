@@ -125,6 +125,7 @@ class PilotService : AccessibilityService() {
                 // The same step on the same screen, three times: it isn't working.
                 same = if (line.trim() + screen.text == last) same + 1 else 1
                 last = line.trim() + screen.text
+                if (same >= 3 && step.cmd == "open" && screen.pkg != packageName) return "${appName(screen.pkg)} is open, but I couldn't work out the next step, so I stopped."
                 if (same >= 3) return "I tried ${line.trim().take(40)} three times and nothing changed, so I stopped."
                 show(line.trim().take(60), listOf("STOP"))
                 val result = act(step, screen)
@@ -233,7 +234,7 @@ class PilotService : AccessibilityService() {
         if (item != null && (!item.node.refresh() || !item.node.isVisibleToUser)) return "#${s.id} is gone, look again"
         if (item != null) guard(item.pkg)
         return when (s.cmd) {
-            "open" -> open(s.text)
+            "open" -> open(s.text, screen.pkg)
             "click" -> {
                 val n = item!!.node
                 if (n.isPassword) return "that is a password box: only the user may touch it"
@@ -291,7 +292,7 @@ class PilotService : AccessibilityService() {
         }, null) && done.poll(2, TimeUnit.SECONDS) == true
     }
 
-    private fun open(name: String): String {
+    private fun open(name: String, front: String): String {
         val site = Regex("""^(https?://)?([\w-]+(\.[\w-]+)+(/\S*)?)$""").find(name.trim())
         val intent = if (site != null) Intent(Intent.ACTION_VIEW, Uri.parse("https://" + site.groupValues[2])) else {
             val apps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
@@ -299,6 +300,7 @@ class PilotService : AccessibilityService() {
             val (label, pkg) = apps.firstOrNull { it.first.lowercase() == want } ?: apps.filter { want in it.first.lowercase() || it.first.lowercase() in want }.maxByOrNull { it.first.length }
                 ?: return "no app called \"$name\" on this phone"
             if (PilotRules.blocked(pkg, label)) throw Stopped("I stay out of money, password and permission apps. Please open $label yourself.")
+            if (pkg == front) return "$label is already open and in front: go on from this screen, don't open it again"
             packageManager.getLaunchIntentForPackage(pkg) ?: return "$label can't be opened"
         }
         val before = SystemClock.uptimeMillis()

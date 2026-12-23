@@ -11,7 +11,8 @@ object PilotRules {
     }
 
     private val RESULT = Regex("""(?:=|\b(?:is|equals|shows?))\s*(-?\d[\d,.]*)""", RegexOption.IGNORE_CASE)
-    private val KEY = Regex("""^(#\d+ )?(button|switch) """)
+    // A key of a keypad: its whole name is a number. A result can be a button too ("= 9" on Xiaomi's calculator).
+    private val KEY = Regex("""^(#\d+ )?(button|switch) "\d+"""")
     private fun number(t: String) = t.replace(",", "").trimEnd('.')
 
     /** "5 + 4 = 9", but the display says 55: the 9 nobody can see, or null. The key 9 on a keypad doesn't count. */
