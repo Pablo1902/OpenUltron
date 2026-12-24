@@ -230,7 +230,8 @@ def _plain(screen: str) -> str:
 
 def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
     """Streamed text from Pilot's model, else the brain's (no tools: the commands are
-    the tools)."""
+    the tools). If every cloud model fails, use the local Ollama model, as normal chat
+    does."""
     import httpx
 
     from ultron.server import ultron_brain as b
@@ -258,10 +259,39 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
         except (httpx.HTTPError, TimeoutError) as exc:
             if began:  # never repeat a line it already wrote
                 raise
-            if last:  # worded for the user (no key, limit, unreachable), key-free
+            if not last:
+                _SLOW["until"] = time.time() + SLOW_S
+                logger.warning("Pilot model %s failed; using the brain's", req["model"])
+                continue
+            # Every cloud model failed before any text: the local Ollama model can
+            # still answer, as it does for normal chat. Only if that fails too does
+            # the user hear why (key-free words, nothing of the raw error).
+            logger.warning(
+                "Pilot cloud failed (%s); using local %s", exc, b.LOCAL_MODEL
+            )
+            _status(f"Using local {b.LOCAL_MODEL} (cloud failed)")
+            try:
+                for piece in b._local_stream(messages):
+                    yield piece
+                return
+            except b._NoLocalModel:
+                if url == f"{b.OMNIROUTE}/v1/chat/completions" and isinstance(
+                    exc, b._UNREACHABLE
+                ):
+                    # OmniRoute itself was unreachable (an offline setup), so the
+                    # un-pulled model is the thing to fix and _check_local's words fit.
+                    raise
+                # A provider answered and rejected us (401, 429, ...): that reason is
+                # what the user needs, not "ollama pull".
+                logger.warning("Local %s isn't installed", b.LOCAL_MODEL)
                 raise b._NoBrain(b._why_no_brain(exc, headers)) from exc
-            _SLOW["until"] = time.time() + SLOW_S
-            logger.warning("Pilot model %s failed; using the brain's", req["model"])
+            except b._NoBrain:  # already worded for the user
+                raise
+            except (httpx.HTTPError, TimeoutError) as local_exc:
+                logger.warning(
+                    "Pilot local %s failed too (%s)", b.LOCAL_MODEL, local_exc
+                )
+                raise b._NoBrain(b._why_no_brain(exc, headers)) from exc
 
 
 def _post(  # noqa: ANN001
@@ -421,24 +451,6 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
     STATE.update(step=0, since=time.time(), took=0.0)
     desktop_control.HALT = lambda: bool(stop.why)  # Esc also ends a long typing
     desktop_control.GLIDE = True  # the pointer flies to each target, so you see it move
-    # The floating cursor starts at the pointer. ponytail: not on a Mac, where only a
-    # process's main thread may draw and the server's is busy; the real pointer flies.
-    if hasattr(desktop_control, "CURSOR") and not _MAC:
-        from ultron import pilot_cursor
-
-        x, y = _cursor_pos()
-        _cursor(
-            x=x,
-            y=y,
-            state="thinking",
-            verb="",
-            label="reading the screen",
-            step=0,
-            typed="",
-            target=None,
-            linger=0.0,
-        )
-        pilot_cursor.start()
     done_lines: list[str] = []
     opened = ""  # an app Pilot just opened: read that window, not whatever is in front
     linger = 2.5  # how long the cursor's last chip stays
@@ -455,6 +467,32 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
         return text
 
     try:
+        # The overlay is decoration: numpy, PIL or the window station can fail on a
+        # machine whose desktop still works, and the run must go on without it. It
+        # used to start before the try, so a failure there left _RUN held with no run
+        # behind it and every later request answered "I'm already driving. Press Esc
+        # twice" with no Esc to press (issue #250).
+        # ponytail: not on a Mac, where only a process's main thread may draw and the
+        # server's is busy; the real pointer flies.
+        if hasattr(desktop_control, "CURSOR") and not _MAC:  # starts at the pointer
+            try:
+                from ultron import pilot_cursor
+
+                x, y = _cursor_pos()
+                _cursor(
+                    x=x,
+                    y=y,
+                    state="thinking",
+                    verb="",
+                    label="reading the screen",
+                    step=0,
+                    typed="",
+                    target=None,
+                    linger=0.0,
+                )
+                pilot_cursor.start()
+            except Exception:
+                logger.warning("Pilot cursor failed to start", exc_info=True)
         if first := _OPEN_FIRST.match(said.strip()):  # no model for the open itself
             _status(f'open "{first[1]}"')
             STATE["step"] = 1
