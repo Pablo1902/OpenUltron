@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraCommand, isBlack, lookCommand, shownLook, withImage } from './phone';
+import { cameraCommand, isBlack, LOOK_TAG, lookCommand, shownLook, withImage } from './phone';
 
 describe('cameraCommand', () => {
   it.each([
@@ -38,12 +38,33 @@ describe('lookCommand', () => {
     ['back to the orb', 'orb'],
     ['turn off the humanoid', 'orb'],
     ['exit sentinel mode', 'orb'],
+    // what speech recognition made of "orb mode" on a real phone
+    ['turn on OB mode', 'orb'],
+    ['Turn on orb mode.', 'orb'],
+    ['OB mode', 'orb'],
+    ['or mode', 'orb'],
+    ['switch to all mode', 'orb'],
+    ['go back to orbs', 'orb'],
+    ['go back to OB', 'orb'],
+    ['orb mode kar do', 'orb'],
+    ['orb mode on karo', 'orb'],
+    ['ऑर्ब मोड चालू करो', 'orb'],
+    ['humanoid mode kar do', 'humanoid'],
+    ['human ID mode', 'humanoid'],
+    ['turn on android mode', 'humanoid'],
+    ['ह्यूमनॉइड मोड', 'humanoid'],
   ])('%s -> %s', (said, want) => expect(lookCommand(said)).toBe(want));
 
-  it.each(['are you a humanoid', 'what is the orb', 'search for humanoid robots', 'open the camera', 'are you human', 'close it'])(
+  it.each(['are you a humanoid', 'what is the orb', 'search for humanoid robots', 'open the camera', 'are you human', 'close it', 'turn off the lights', 'dark mode', 'turn on silent mode', 'airplane mode', 'all of it', 'or something else', 'go back to all songs', 'turn on battery saver mode', 'और बताओ', 'open Android settings'])(
     'leaves other requests alone: %s',
     (said) => expect(lookCommand(said)).toBeNull(),
   );
+});
+
+it('reads the look the AI chose', () => {
+  expect('[look:orb]'.match(LOOK_TAG)?.[1]).toBe('orb');
+  expect('Of course. [Look: Humanoid]'.match(LOOK_TAG)?.[1]).toBe('Humanoid');
+  expect('Take a look: orb weavers are spiders.'.match(LOOK_TAG)).toBeNull();
 });
 
 describe('withImage', () => {

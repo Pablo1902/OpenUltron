@@ -76,10 +76,10 @@ export function useUpdate(free: boolean) {
   };
   return { mine, update, step, percent, error, open, close, go, show: () => setOpen(true), check: () => void check(true) };
 }
-type State = ReturnType<typeof useUpdate>;
+export type UpdateState = ReturnType<typeof useUpdate>;
 
 /** The pop-up: Ultron's own ring fills up as the new version comes in. */
-export function UpdateSheet({ s }: { s: State }) {
+export function UpdateSheet({ s }: { s: UpdateState }) {
   if (!s.open || !s.update) return null;
   const { step, percent } = s;
   const loading = step === 'loading';
@@ -114,8 +114,8 @@ export function UpdateSheet({ s }: { s: State }) {
   );
 }
 
-/** Settings, first row: the version you have, and "Check for updates". */
-export function UpdateRow({ s }: { s: State }) {
+/** Settings, About and help: the version you have, and "Check for updates". */
+export function UpdateRow({ s }: { s: UpdateState }) {
   const found = !!s.update && s.step !== 'checking';
   const says = s.error && !found ? s.error
     : s.step === 'checking' ? 'Checking…'
