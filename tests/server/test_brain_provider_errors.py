@@ -61,7 +61,7 @@ def cloud(monkeypatch):
     return start
 
 
-def _ask() -> str:
+def _post(path: str) -> httpx.Response:
     app = FastAPI()
     app.include_router(ultron_brain.ultron_router)
     body = {
@@ -69,7 +69,11 @@ def _ask() -> str:
         "messages": [{"role": "user", "content": "how does the sky look"}],
     }
     client = TestClient(app, base_url="http://127.0.0.1:8000")
-    return client.post("/v1/ultron/reply/stream", json=body).text.strip()
+    return client.post(path, json=body)
+
+
+def _ask() -> str:
+    return _post("/v1/ultron/reply/stream").text.strip()
 
 
 def test_geminis_signature_goes_back_with_its_tool_call(cloud):
@@ -151,6 +155,74 @@ def test_omniroute_is_never_retried_here(cloud, key):
 def test_without_a_brain_it_says_why(cloud, replies, key, said):
     sent = cloud(list(replies), key=key)
     assert said in _ask() and len(sent) == len(replies)  # only a busy one is retried
+
+
+OMNIROUTE_CHAT = f"{ultron_brain.OMNIROUTE}/v1/chat/completions"
+PULL = f"ollama pull {ultron_brain.LOCAL_MODEL}"
+
+
+# A closed local port: refused at once, or on Windows only after the connect timeout.
+closed_port = pytest.mark.parametrize(
+    "down", [httpx.ConnectError("refused"), httpx.ConnectTimeout("timed out")]
+)
+
+
+@closed_port
+def test_a_missing_offline_model_says_how_to_install_it(cloud, monkeypatch, down):
+    """Also on the next question, which skips OmniRoute while it is known to be down."""
+    sent = cloud([down], local=404)
+    monkeypatch.setattr(ultron_brain, "_endpoint", lambda m: (OMNIROUTE_CHAT, {}, m))
+    assert PULL in _ask()
+    assert PULL in _ask() and len(sent) == 1
+
+
+@closed_port
+def test_the_plain_reply_says_it_too_instead_of_a_bare_500(cloud, down):
+    cloud([down], OMNIROUTE_CHAT, "", local=404)
+    r = _post("/v1/ultron/reply")
+    assert r.status_code == 503 and PULL in r.json()["detail"]
+
+
+def test_a_cloud_error_is_not_hidden_by_a_missing_offline_model(cloud):
+    cloud([401], local=404)
+    said = _ask()
+    assert "didn't accept the key" in said and PULL not in said
+
+
+@closed_port
+def test_the_non_streamed_brain_skips_omniroute_after_a_closed_port(monkeypatch, down):
+    asked = []
+
+    def post(url, **kw):
+        asked.append(url)
+        if url == OMNIROUTE_CHAT:
+            raise down
+        answer = {"message": {"content": "Hello from here."}}
+        return httpx.Response(200, json=answer, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(ultron_brain.httpx, "post", post)
+    monkeypatch.setattr(ultron_brain, "_endpoint", lambda m: (OMNIROUTE_CHAT, {}, m))
+    for _ in range(2):
+        ultron_brain._chat([{"role": "user", "content": "hi"}], False)
+    assert asked.count(OMNIROUTE_CHAT) == 1
+
+
+def test_the_non_streamed_fallback_names_the_missing_model(monkeypatch):
+    def post(url, **kw):
+        return httpx.Response(404, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(ultron_brain.httpx, "post", post)
+    with pytest.raises(ultron_brain._NoLocalModel, match=PULL):
+        ultron_brain._local([{"role": "user", "content": "hi"}])
+
+
+def test_another_local_error_is_not_called_a_missing_model(monkeypatch):
+    def post(url, **kw):
+        return httpx.Response(500, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(ultron_brain.httpx, "post", post)
+    with pytest.raises(httpx.HTTPStatusError):
+        ultron_brain._local([{"role": "user", "content": "hi"}])
 
 
 def test_shut_down_and_sleep_are_offered_as_different_choices():
