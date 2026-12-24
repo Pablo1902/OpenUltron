@@ -10,6 +10,7 @@ import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, isOwnerBlob, t
 import { monthStats } from '../lib/supportStats';
 import { shouldAutoStartMic, transcriptStandbyHint } from '../lib/handsFree';
 import { LANGUAGES } from '../lib/languages';
+import { setUiLang, tr, uiLang, uiLocale } from '../lib/tr';
 import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
@@ -269,6 +270,8 @@ export function UltronPage() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  // The phone's own screens are English only, so there the whole window is.
+  setUiLang(onPhone() ? 'en' : settings.lang);
   const [showSettings, setShowSettings] = useState(false);
   // First run: the setup tour (step VOICE records the owner's voice). null = closed.
   const [tour, setTour] = useState<number | null>(() =>
@@ -309,7 +312,7 @@ export function UltronPage() {
   const [pilotCard, setPilotCard] = useState<'old' | 'off' | 'ready' | null>(null);
   const tapPilot = () => (flyingRef.current ? setFlying(false) : void pilotState().then(setPilotCard));
   const togglePilot = () =>
-    fetch(`${hub()}/v1/ultron/pilot?on=${!pilot}`, { method: 'POST', headers: authHeaders() })
+    fetch(`${hub()}/v1/ultron/pilot?on=${!pilot}&lang=${uiLang()}`, { method: 'POST', headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d) return;
@@ -346,11 +349,11 @@ export function UltronPage() {
     localStorage.setItem('ultron.toured', '1');
     setTour(null);
   }, []);
-  type Action = { ts: number; channel: string; tool: string; args: string; result: string };
+  type Action = { ts: number; channel: string; tool: string; label?: string; args: string; result: string };
   const [actions, setActions] = useState<Action[] | null>(null);
   const openActions = useCallback(() => {
     setActions([]);
-    fetch(hub() + '/v1/ultron/actions?limit=150', { headers: authHeaders() })
+    fetch(`${hub()}/v1/ultron/actions?limit=150&lang=${uiLang()}`, { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : { actions: [] }))
       .then((d) => setActions(d.actions))
       .catch(() => setActions([]));
@@ -373,7 +376,7 @@ export function UltronPage() {
   const [supError, setSupError] = useState('');
   const addKey = async () => {
     const lic = await checkKey(supKey);
-    if (!lic) return setSupError('That key is not valid, or it has run out.');
+    if (!lic) return setSupError(tr('That key is not valid, or it has run out.'));
     saveKey(supKey);
     setSupporter(lic);
     setSupKey('');
@@ -409,15 +412,16 @@ export function UltronPage() {
   }, [relink]);
   const [draft, setDraft] = useState('');
   // Tool menu in the chat bar: opened by its button, or by typing "/" followed by a filter.
-  const [tools, setTools] = useState<{ name: string; description: string; group: string; on: boolean }[]>([]);
+  type Tool = { name: string; label?: string; description: string; group: string; on: boolean };
+  const [tools, setTools] = useState<Tool[]>([]);
   const [toolMenu, setToolMenu] = useState(false);
   const toolsOpen = toolMenu || draft.startsWith('/');
   const toolFilter = draft.startsWith('/') ? draft.slice(1).trim().toLowerCase() : '';
-  const shownTools = tools.filter((t) => `${t.name} ${t.description}`.toLowerCase().includes(toolFilter));
+  const shownTools = tools.filter((t) => `${t.name} ${t.label ?? ''} ${t.description}`.toLowerCase().includes(toolFilter));
   const loadTools = useCallback(() => {
-    fetch(hub() + '/v1/ultron/tools', { headers: authHeaders() })
+    fetch(`${hub()}/v1/ultron/tools?lang=${uiLang()}`, { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : []))
-      .then((all: { name: string; description: string; group: string; on: boolean }[]) =>
+      .then((all: Tool[]) =>
         setTools(all.map((t) => ({ ...t, group: t.group.replace(/_tools$|_control$/, '').replace(/_/g, ' ') }))),
       )
       .catch(() => setTools([]));
@@ -438,8 +442,8 @@ export function UltronPage() {
       })
       .catch(loadTools);
   };
-  const pickTool = (name: string) => {
-    setDraft(`${name.replace(/_/g, ' ')}: `);
+  const pickTool = (t: Tool) => {
+    setDraft(`${toolLabel({ tool: t.name, label: t.label })}: `);
     setToolMenu(false);
     document.getElementById('jv-input')?.focus();
   };
@@ -505,14 +509,14 @@ export function UltronPage() {
     test?: { state: string; done: number; total: number; section: string; at: number; end?: number; took?: number;
       checks?: { name: string; ok: boolean; section: string }[] } | null;
     activity?: string;
-    actions?: { ts: number; tool: string; args: string; result: string }[];
+    actions?: { ts: number; tool: string; label?: string; args: string; result: string }[];
     health?: { score: number; at: number; items: { name: string; score: number; detail: string }[] } | null;
   };
   const [stats, setStats] = useState<Stats | null>(null);
   const [cpuHist, setCpuHist] = useState<number[]>([]);
   useEffect(() => {
     const load = () =>
-      fetch(hub() + '/v1/ultron/stats', { headers: authHeaders() })
+      fetch(`${hub()}/v1/ultron/stats?lang=${uiLang()}`, { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
         .then((d: Stats | null) => {
           if (!d) return;
@@ -810,7 +814,7 @@ export function UltronPage() {
     r.onerror = (e: any) => {
       console.warn('[ultron] speech recognition error:', e.error, e.message);
       if (!['no-speech', 'aborted'].includes(e.error)) {
-        setLog((l) => [...l, { role: 'system', text: `Speech recognition: ${e.error}${e.message ? ` (${e.message})` : ''}` }]);
+        setLog((l) => [...l, { role: 'system', text: tr('Speech recognition: {error}', { error: `${e.error}${e.message ? ` (${e.message})` : ''}` }) }]);
       }
       if (e.error === 'network' && ++netErrRef.current < 3) {
         retryMs = 1000; // internet blip: retry the browser recognizer first
@@ -818,7 +822,7 @@ export function UltronPage() {
       }
       if (['not-allowed', 'service-not-allowed', 'network', 'language-not-supported'].includes(e.error)) {
         failed = true;
-        setLog((l) => [...l, { role: 'system', text: `Browser speech recognition unavailable (${e.error}); using local Whisper.` }]);
+        setLog((l) => [...l, { role: 'system', text: tr('Browser speech recognition unavailable ({error}); using local Whisper.', { error: e.error }) }]);
         setSettings((s) => ({ ...s, ears: 'whisper' }));
         settingsRef.current = { ...settingsRef.current, ears: 'whisper' };
       }
@@ -994,7 +998,7 @@ export function UltronPage() {
         historyRef.current = [];
         replyRef.current = '';
         localStorage.setItem(FRESH_KEY, String(Date.now() / 1000));
-        say({ role: 'ultron', text: 'Fresh start.' });
+        say({ role: 'ultron', text: tr('Fresh start.') });
         abortRef.current = null;
         return resume();
       }
@@ -1105,6 +1109,7 @@ export function UltronPage() {
               spoken, // heard, not typed: answering a pending action needs a voice match
               messages,
               events: true,
+              lang: uiLang(), // Ultron's own sentences ("I'm about to click…") in the window's language
               image: image || undefined,
             }),
             signal: abort.signal,
@@ -1148,7 +1153,7 @@ export function UltronPage() {
           if (runId !== runIdRef.current) return;
           if (full) break; // never splice a reply from two models
           // Insert the notice above the (still empty) reply line that deltas fill.
-          const note: Line = { role: 'system', text: `Cloud unavailable, using local model (${(e as Error).message}).` };
+          const note: Line = { role: 'system', text: tr('Cloud unavailable, using local model ({error}).', { error: (e as Error).message }) };
           setLog((l) => [...l.slice(0, -1), note, l[l.length - 1]]);
         }
       }
@@ -1180,7 +1185,7 @@ export function UltronPage() {
         // (Real failures never come back empty: they say sorry or use the local model.)
         historyRef.current.pop();
         if (!isSynced()) setLog((l) => l.slice(0, -1)); // standalone: keep the note saying why
-        else setLog((l) => [...l.slice(0, -2), { role: 'system', text: `Ignored “${text}” (my own voice).` }]);
+        else setLog((l) => [...l.slice(0, -2), { role: 'system', text: tr('Ignored “{said}” (my own voice).', { said: text }) }]);
       }
       speak(pending);
       await playing;
@@ -1231,7 +1236,7 @@ export function UltronPage() {
     const tick = () => {
       // While the setup records your voice the desktop app must not answer it either.
       const listening = streamRef.current || tourRef.current !== null ? 1 : 0;
-      fetch(`${hub()}/v1/ultron/events?client=hud&listening=${listening}`, { headers: authHeaders() })
+      fetch(`${hub()}/v1/ultron/events?client=hud&listening=${listening}&lang=${uiLang()}`, { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           if (!onPhone() && (d?.look === 'humanoid' || d?.look === 'orb')) setLookState(d.look);
@@ -1274,18 +1279,18 @@ export function UltronPage() {
       // "stop" / "wait" just silences Ultron (already done above); no reply.
       if (STOP_WORDS.test(said)) return resume();
       const ignore = (why: string) => {
-        if (said) setLog((l) => [...l, { role: 'system', text: `Ignored “${said}” (${why}).` }]);
+        if (said) setLog((l) => [...l, { role: 'system', text: tr('Ignored “{said}” ({why}).', { said, why }) }]);
         resume();
       };
       // Whisper hallucinates short filler on near-silence; ignore it.
-      if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore('sounded like noise');
+      if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore(tr('sounded like noise'));
       if (settingsRef.current.wakeWord) {
         // ponytail: fuzzy list of how speech-to-text tends to mishear "Ultron".
         const WAKE = /\b(ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
         // Only the first question needs the wake word; follow-ups within
         // FOLLOW_UP_MS of Ultron finishing a reply are heard directly.
         const awake = Date.now() < awakeRef.current;
-        if (!awake && !WAKE.test(said)) return ignore('no “Ultron” wake word — turn it off in Settings to talk freely');
+        if (!awake && !WAKE.test(said)) return ignore(tr('no “Ultron” wake word — turn it off in Settings to talk freely'));
         if (!awake) orbBeat('wakeAt');
         said = said.replace(new RegExp(`^.*?${WAKE.source}[,.!?]?\\s*`, 'i'), '') || 'Yes?';
       }
@@ -1315,7 +1320,7 @@ export function UltronPage() {
       await handleHeard(text || '');
     } catch (e) {
       orbBeat('errorAt');
-      say({ role: 'system', text: `Didn't catch that: ${(e as Error).message}` });
+      say({ role: 'system', text: tr("Didn't catch that: {error}", { error: (e as Error).message }) });
       resume();
     }
   }, [go, handleHeard, orbBeat, resume, say, stopRecorder]);
@@ -1361,7 +1366,7 @@ export function UltronPage() {
       if (phaseRef.current === 'idle') resume();
     } catch (e) {
       orbBeat('errorAt');
-      say({ role: 'system', text: `Microphone unavailable: ${(e as Error).message}` });
+      say({ role: 'system', text: tr('Microphone unavailable: {error}', { error: (e as Error).message }) });
     }
   }, [orbBeat, resume, say]);
 
@@ -1640,15 +1645,15 @@ export function UltronPage() {
   const accent = ACCENTS[settings.accent].c;
   const listening = (!!streamRef.current || phoneEarsRef.current) && phase !== 'idle';
   const statusText = {
-    idle: 'Standby',
+    idle: tr('Standby'),
     listening:
       settings.wakeWord && now.getTime() >= awakeUntil
-        ? 'Listening for “Ultron”'
+        ? tr('Listening for “Ultron”')
         : settings.wakeWord
-          ? `Listening · follow-up ${Math.max(0, Math.ceil((awakeUntil - now.getTime()) / 1000))}s`
-          : 'Listening',
-    thinking: 'Processing',
-    speaking: 'Speaking',
+          ? tr('Listening · follow-up {s}s', { s: Math.max(0, Math.ceil((awakeUntil - now.getTime()) / 1000)) })
+          : tr('Listening'),
+    thinking: tr('Processing'),
+    speaking: tr('Speaking'),
   }[phase];
 
   return (
@@ -1769,30 +1774,30 @@ export function UltronPage() {
         <div>
           <div className="jv-brand">U·L·T·R·O·N</div>
           <div className="jv-sub">
-            {link === 'pc' ? 'Neural interface · online' : link === 'synced' ? 'Phone · linked to PC' : 'Phone · standalone'}
+            {link === 'pc' ? tr('Neural interface · online') : link === 'synced' ? 'Phone · linked to PC' : 'Phone · standalone'}
           </div>
           <a className="jv-credit" href={`https://${REPO}`} target="_blank" rel="noopener noreferrer">
             Open Ultron · {REPO}
           </a>
         </div>
         <div className="jv-top-right">
-          <div className="jv-clock" aria-label="Current time">
-            <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-            <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
+          <div className="jv-clock" aria-label={tr('Current time')}>
+            <span>{now.toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit' })}</span>
+            <small>{now.toLocaleDateString(uiLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}</small>
           </div>
           <button
             className={`jv-icon ${vision ? 'jv-icon-on' : ''}`}
             onClick={() => setVision((v) => !v)}
-            aria-label={vision ? 'Exit vision mode' : 'Vision mode'}
+            aria-label={vision ? tr('Exit vision mode') : tr('Vision mode')}
             aria-pressed={vision}
-            title="Vision mode: show Ultron anything through your webcam"
+            title={tr('Vision mode: show Ultron anything through your webcam')}
           >
             <Eye size={18} />
           </button>
-          <button className="jv-icon" onClick={openActions} aria-label="Activity log" title="Everything Ultron did">
+          <button className="jv-icon" onClick={openActions} aria-label={tr('Activity log')} title={tr('Everything Ultron did')}>
             <History size={18} />
           </button>
-          <button className="jv-icon" onClick={() => setShowSettings(true)} aria-label="Settings">
+          <button className="jv-icon" onClick={() => setShowSettings(true)} aria-label={tr('Settings')}>
             <Settings2 size={18} />
           </button>
           <button
@@ -1801,7 +1806,7 @@ export function UltronPage() {
               shutdown();
               navigate('/');
             }}
-            aria-label="Exit voice mode (Esc)"
+            aria-label={tr('Exit voice mode (Esc)')}
           >
             <X size={18} />
           </button>
@@ -1809,10 +1814,10 @@ export function UltronPage() {
       </header>
 
       <main className="jv-stage">
-        <aside className={`jv-panel jv-log ${folded.log ? 'jv-folded' : ''}`} aria-label="Transcript">
+        <aside className={`jv-panel jv-log ${folded.log ? 'jv-folded' : ''}`} aria-label={tr('Transcript')}>
           <button className="jv-fold" onClick={() => fold('log')} aria-expanded={!folded.log}>
-            <h2>Transcript</h2>
-            {folded.log && <span className="jv-sum">{[...log].reverse().find((l) => l.role !== 'system' && l.text)?.text ?? 'No messages yet'}</span>}
+            <h2>{tr('Transcript')}</h2>
+            {folded.log && <span className="jv-sum">{[...log].reverse().find((l) => l.role !== 'system' && l.text)?.text ?? tr('No messages yet')}</span>}
             <ChevronDown className="jv-chev" size={16} aria-hidden />
           </button>
           <div className="jv-body" inert={folded.log}>
@@ -1820,8 +1825,8 @@ export function UltronPage() {
             {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord)}</p>}
             {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
               <p key={i} className={`jv-line jv-${l.role}`}>
-                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
-                {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
+                <b>{l.role === 'user' ? tr('You') : l.role === 'ultron' ? 'Ultron' : tr('System')}</b>
+                {l.text || <span className="jv-dots" aria-label={tr('thinking')}>···</span>}
               </p>
             ))}
           </div>
@@ -1829,7 +1834,7 @@ export function UltronPage() {
         </aside>
 
         <div className="jv-core-wrap">
-          <button className="jv-core" onClick={onCore} aria-label={phase === 'idle' ? 'Start listening' : phase === 'listening' ? 'Stop listening' : 'Interrupt'}>
+          <button className="jv-core" onClick={onCore} aria-label={phase === 'idle' ? tr('Start listening') : phase === 'listening' ? tr('Stop listening') : tr('Interrupt')}>
             <svg viewBox="0 0 400 400" className="jv-rings" aria-hidden>
               <g className="r1"><circle cx="200" cy="200" r="192" strokeWidth="9" strokeDasharray="1.4 5.3" opacity=".55" /></g>
               <g className="r1"><circle cx="200" cy="200" r="192" strokeWidth="16" strokeDasharray="2.5 98" /></g>
@@ -1853,22 +1858,22 @@ export function UltronPage() {
                 className={`jv-vis-pill ${settings.autoListen ? 'jv-on' : ''}`}
                 onClick={() => toggleHandsFree(!settings.autoListen)}
                 aria-pressed={!!settings.autoListen}
-                title="Hands-free mode: start listening automatically without pressing Space."
+                title={tr('Hands-free mode: start listening automatically without pressing Space.')}
               >
-                <Mic size={16} aria-hidden /> {settings.autoListen ? 'Hands-free on' : 'Hands-free'}
+                <Mic size={16} aria-hidden /> {settings.autoListen ? tr('Hands-free on') : tr('Hands-free')}
               </button>
             )}
             <button className={`jv-vis-pill ${vision ? 'jv-on' : ''}`} onClick={() => setVision((v) => !v)} aria-pressed={vision}>
-              <Eye size={16} aria-hidden /> {vision ? 'Exit vision' : 'Vision mode'}
+              <Eye size={16} aria-hidden /> {vision ? tr('Exit vision') : tr('Vision mode')}
             </button>
             {!onPhone() && (
               <button
                 className={`jv-vis-pill ${pilot ? 'jv-on' : ''}`}
                 onClick={togglePilot}
                 aria-pressed={!!pilot}
-                title="Pilot mode: tell Ultron what to do and it drives your mouse and keyboard. Esc twice stops it."
+                title={tr('Pilot mode: tell Ultron what to do and it drives your mouse and keyboard. Esc twice stops it.')}
               >
-                <Crosshair size={16} aria-hidden /> {pilot ? `Pilot · ${pilot.slice(0, 28)}` : 'Pilot mode'}
+                <Crosshair size={16} aria-hidden /> {pilot ? `${tr('Pilot')} · ${tr(pilot).slice(0, 28)}` : tr('Pilot mode')}
               </button>
             )}
           </div>
@@ -1876,9 +1881,9 @@ export function UltronPage() {
         </div>
 
         <div className="jv-right">
-        <aside className={`jv-panel jv-sys ${folded.sys ? 'jv-folded' : ''}`} aria-label="System status">
+        <aside className={`jv-panel jv-sys ${folded.sys ? 'jv-folded' : ''}`} aria-label={tr('System status')}>
           <button className="jv-fold" onClick={() => fold('sys')} aria-expanded={!folded.sys}>
-            <h2>System</h2>
+            <h2>{tr('System')}</h2>
             {folded.sys && stats && (
               <span className="jv-sum jv-sum-meters">
                 <Meter mini label="CPU" pct={stats.cpu} />
@@ -1900,34 +1905,34 @@ export function UltronPage() {
           )}
           {stats?.health && (
             <div className="jv-health">
-              <Ring pct={stats.health.score} label="health" />
+              <Ring pct={stats.health.score} label={tr('health')} />
               <div className="jv-meters">
                 {stats.health.items.map((i) => (
-                  <div key={i.name} title={i.detail}><Meter label={i.name} pct={i.score} value={`${i.score}%`} warn="low" /></div>
+                  <div key={i.name} title={i.detail}><Meter label={tr(i.name)} pct={i.score} value={`${i.score}%`} warn="low" /></div>
                 ))}
               </div>
             </div>
           )}
           <dl>
-            <dt>Model</dt>
-            <dd title={stats?.model}>{stats?.model ? stats.model.split('/').pop() : settings.model === 'ultron-free' ? 'Cloud · auto-fallback' : 'Local only'}</dd>
-            {stats?.gpu && <><dt>Graphics</dt><dd>{stats.gpu.name}</dd></>}
-            <dt>Speed</dt>
-            <dd>{!stats ? 'connecting…' : stats.reply_ms ? `${(stats.reply_ms / 1000).toFixed(1)} s to first word` : 'no reply yet'}</dd>
-            <dt>Ears</dt>
-            <dd>{settings.ears === 'browser' ? `Browser · ${settings.lang}` : 'Whisper · local'}</dd>
-            <dt>Voice</dt>
-            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
-            <dt>Uptime</dt>
-            <dd>{stats ? uptime(stats.uptime_s) : 'connecting…'}</dd>
+            <dt>{tr('Model')}</dt>
+            <dd title={stats?.model}>{stats?.model ? stats.model.split('/').pop() : settings.model === 'ultron-free' ? tr('Cloud · auto-fallback') : tr('Local only')}</dd>
+            {stats?.gpu && <><dt>{tr('Graphics')}</dt><dd>{stats.gpu.name}</dd></>}
+            <dt>{tr('Speed')}</dt>
+            <dd>{!stats ? tr('connecting…') : stats.reply_ms ? tr('{s} s to first word', { s: (stats.reply_ms / 1000).toFixed(1) }) : tr('no reply yet')}</dd>
+            <dt>{tr('Ears')}</dt>
+            <dd>{settings.ears === 'browser' ? `${tr('Browser')} · ${settings.lang}` : tr('Whisper · local')}</dd>
+            <dt>{tr('Voice')}</dt>
+            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || tr('Browser') : `Kokoro · ${settings.kokoroVoice}`}</dd>
+            <dt>{tr('Uptime')}</dt>
+            <dd>{stats ? uptime(stats.uptime_s) : tr('connecting…')}</dd>
           </dl>
           </div>
           </div>
         </aside>
 
-        <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label="What Ultron is doing" aria-live="polite">
+        <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label={tr('What Ultron is doing')} aria-live="polite">
           <button className="jv-fold" onClick={() => fold('now')} aria-expanded={!folded.now}>
-            <h2>Now</h2>
+            <h2>{tr('Now')}</h2>
             <span className="jv-sum"><span className={`jv-pulse jv-pulse-${phase}`} />{statusText}</span>
             <ChevronDown className="jv-chev" size={16} aria-hidden />
           </button>
@@ -1937,23 +1942,23 @@ export function UltronPage() {
             <ol className="jv-feed">
               {(stats?.actions ?? []).map((a) => (
                 <li key={a.ts}>
-                  <b>{a.tool.replace(/_/g, ' ')}</b>
+                  <b>{toolLabel(a)}</b>
                   <time>{ago(a.ts)}</time>
                   <span title={a.result}>{a.result.replace(/^UNTRUSTED DATA from ([^:]+):.*/s, '$1')}</span>
                 </li>
               ))}
-              {!stats?.actions?.length && <li className="jv-hint">Nothing yet. Ask me to do something.</li>}
+              {!stats?.actions?.length && <li className="jv-hint">{tr('Nothing yet. Ask me to do something.')}</li>}
             </ol>
           </div>
           </div>
         </aside>
 
         {stats?.test && (stats.test.state === 'running' || Date.now() / 1000 - (stats.test.end ?? 0) < 3600) && (
-          <aside className={`jv-panel jv-test ${folded.test ? 'jv-folded' : ''}`} aria-label="Self test">
+          <aside className={`jv-panel jv-test ${folded.test ? 'jv-folded' : ''}`} aria-label={tr('Self test')}>
             <button className="jv-fold" onClick={() => fold('test')} aria-expanded={!folded.test}>
-              <h2>Self test</h2>
+              <h2>{tr('Self test')}</h2>
               <span className={`jv-sum jv-test-${stats.test.state}`}>
-                {stats.test.state === 'running' ? `${stats.test.done}${stats.test.total ? ` / ${stats.test.total}` : ''} · ${stats.test.section}` : `${stats.test.state} · ${stats.test.done} checks · ${Math.round(stats.test.took ?? 0)} s`}
+                {stats.test.state === 'running' ? `${stats.test.done}${stats.test.total ? ` / ${stats.test.total}` : ''} · ${stats.test.section}` : tr('{state} · {n} checks · {s} s', { state: tr(stats.test.state), n: stats.test.done, s: Math.round(stats.test.took ?? 0) })}
               </span>
               <ChevronDown className="jv-chev" size={16} aria-hidden />
             </button>
@@ -1961,14 +1966,14 @@ export function UltronPage() {
             <div>
               <Meter
                 warn="none"
-                label={stats.test.state === 'running' ? `Running · ${stats.test.section}` : `Done · ${stats.test.state}`}
+                label={stats.test.state === 'running' ? `${tr('Running')} · ${stats.test.section}` : `${tr('Done')} · ${tr(stats.test.state)}`}
                 pct={stats.test.state === 'running' ? (stats.test.total ? (100 * stats.test.done) / stats.test.total : 50) : 100}
                 value={`${stats.test.done}${stats.test.total ? ` / ${stats.test.total}` : ''}`}
               />
               <ul className="jv-checks">
                 {(stats.test.checks ?? []).map((c, i) => (
                   <li key={i} className={c.ok ? 'ok' : 'bad'} title={`${c.section}: ${c.name}`}>
-                    <span aria-label={c.ok ? 'passed' : 'failed'}>{c.ok ? '✓' : '✗'}</span>{c.name}
+                    <span aria-label={c.ok ? tr('passed') : tr('failed')}>{c.ok ? '✓' : '✗'}</span>{c.name}
                   </li>
                 ))}
               </ul>
@@ -1978,10 +1983,10 @@ export function UltronPage() {
         )}
 
         {bounty.active && bounty.recent && (
-          <aside className={`jv-panel jv-bounty ${folded.bounty ? 'jv-folded' : ''}`} aria-label="Bug bounty">
+          <aside className={`jv-panel jv-bounty ${folded.bounty ? 'jv-folded' : ''}`} aria-label={tr('Bug bounty')}>
             <button className="jv-fold" onClick={() => fold('bounty')} aria-expanded={!folded.bounty}>
-              <h2>Hunt · {bounty.active}</h2>
-              {folded.bounty && <span className="jv-sum">{bounty.findings?.length ?? 0} findings</span>}
+              <h2>{tr('Hunt')} · {bounty.active}</h2>
+              {folded.bounty && <span className="jv-sum">{tr('{n} findings', { n: bounty.findings?.length ?? 0 })}</span>}
               <ChevronDown className="jv-chev" size={16} aria-hidden />
             </button>
             <div className="jv-body" inert={folded.bounty}>
@@ -1990,14 +1995,14 @@ export function UltronPage() {
                 {(['critical', 'high', 'medium', 'low', 'info'] as const)
                   .filter((sv) => bounty.counts?.[sv])
                   .map((sv) => (
-                    <span key={sv} className={`jv-sev jv-sev-${sv}`}>{bounty.counts![sv]} {sv}</span>
+                    <span key={sv} className={`jv-sev jv-sev-${sv}`}>{bounty.counts![sv]} {tr(sv)}</span>
                   ))}
-                {!bounty.findings?.length && <span className="jv-hint">No findings yet</span>}
+                {!bounty.findings?.length && <span className="jv-hint">{tr('No findings yet')}</span>}
               </div>
               <ul className="jv-finds">
                 {(bounty.findings ?? []).slice(0, 8).map((f, i) => (
                   <li key={i} className="jv-find">
-                    <span className={`jv-sev-dot jv-sev-${f.severity}`} aria-label={f.severity} />
+                    <span className={`jv-sev-dot jv-sev-${f.severity}`} aria-label={tr(f.severity)} />
                     <span className="jv-find-title">{f.title}</span>
                     <span className="jv-find-target">{f.target}</span>
                   </li>
@@ -2011,36 +2016,36 @@ export function UltronPage() {
       </main>
 
       <form className="jv-bar" onSubmit={sendTyped}>
-        <button type="button" className={`jv-mic ${listening ? 'on' : ''}`} onClick={onCore} aria-label={listening ? 'Stop listening' : 'Start listening'}>
+        <button type="button" className={`jv-mic ${listening ? 'on' : ''}`} onClick={onCore} aria-label={listening ? tr('Stop listening') : tr('Start listening')}>
           {phase === 'speaking' || phase === 'thinking' ? <Square size={18} /> : listening ? <Mic size={20} /> : <MicOff size={20} />}
         </button>
-        <button type="button" className="jv-icon jv-toolbtn" onClick={() => setToolMenu((o) => !o)} aria-label="Tools" aria-expanded={toolsOpen}>
+        <button type="button" className="jv-icon jv-toolbtn" onClick={() => setToolMenu((o) => !o)} aria-label={tr('Tools')} aria-expanded={toolsOpen}>
           <LayoutGrid size={18} />
         </button>
         {toolsOpen && (
-          <div className="jv-tools" role="group" aria-label="Tools">
-            {shownTools.length === 0 && <p>No matching tool.</p>}
+          <div className="jv-tools" role="group" aria-label={tr('Tools')}>
+            {shownTools.length === 0 && <p>{tr('No matching tool.')}</p>}
             {[...new Set(shownTools.map((t) => t.group))].map((group) => (
               <section key={group}>
-                <h3>{group}</h3>
+                <h3>{tr(group)}</h3>
                 {shownTools
                   .filter((t) => t.group === group)
                   .map((t) => (
                     <div key={t.name} className={t.on ? '' : 'off'}>
-                      <button type="button" onClick={() => pickTool(t.name)} disabled={!t.on} title={t.description}>
-                        <b>{t.name.replace(/_/g, ' ')}</b>
+                      <button type="button" onClick={() => pickTool(t)} disabled={!t.on} title={t.description}>
+                        <b>{toolLabel({ tool: t.name, label: t.label })}</b>
                         <span>{t.description}</span>
                       </button>
-                      <input type="checkbox" checked={t.on} onChange={(e) => switchTool(t.name, e.target.checked)} aria-label={`Enable ${t.name}`} />
+                      <input type="checkbox" checked={t.on} onChange={(e) => switchTool(t.name, e.target.checked)} aria-label={tr('Enable {tool}', { tool: toolLabel({ tool: t.name, label: t.label }) })} />
                     </div>
                   ))}
               </section>
             ))}
           </div>
         )}
-        <label className="sr-only" htmlFor="jv-input">Message Ultron</label>
-        <input id="jv-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a command…" autoComplete="off" />
-        <button type="submit" className="jv-icon" aria-label="Send" disabled={!draft.trim()}>
+        <label className="sr-only" htmlFor="jv-input">{tr('Message Ultron')}</label>
+        <input id="jv-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={tr('Type a command…')} autoComplete="off" />
+        <button type="submit" className="jv-icon" aria-label={tr('Send')} disabled={!draft.trim()}>
           <Send size={18} />
         </button>
       </form>
@@ -2049,22 +2054,22 @@ export function UltronPage() {
 
       {actions && (
         <div className="jv-scrim" onClick={() => setActions(null)}>
-          <aside className="jv-drawer jv-actions" role="dialog" aria-label="Activity log" onClick={(e) => e.stopPropagation()}>
+          <aside className="jv-drawer jv-actions" role="dialog" aria-label={tr('Activity log')} onClick={(e) => e.stopPropagation()}>
             <div className="jv-drawer-head">
-              <h2>Activity</h2>
-              <button className="jv-icon" onClick={() => setActions(null)} aria-label="Close activity log">
+              <h2>{tr('Activity')}</h2>
+              <button className="jv-icon" onClick={() => setActions(null)} aria-label={tr('Close activity log')}>
                 <X size={18} />
               </button>
             </div>
-            <p className="jv-hint">Every tool Ultron used, newest first. Secrets and codes are hidden.</p>
-            {actions.length === 0 && <p className="jv-hint">Nothing yet.</p>}
+            <p className="jv-hint">{tr('Every tool Ultron used, newest first. Secrets and codes are hidden.')}</p>
+            {actions.length === 0 && <p className="jv-hint">{tr('Nothing yet.')}</p>}
             <ol>
               {actions.map((a, i) => (
                 <li key={i}>
                   <div>
-                    <b>{a.tool}</b>
+                    <b>{a.label ?? a.tool}</b>
                     <time>
-                      {new Date(a.ts * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {a.channel}
+                      {new Date(a.ts * 1000).toLocaleString(uiLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {a.channel}
                     </time>
                   </div>
                   {a.args !== '{}' && <code>{a.args}</code>}
@@ -2079,10 +2084,10 @@ export function UltronPage() {
       {tour !== null && <UltronTour key={tour} start={tour} onClose={closeTour} />}
       {support && tour === null && (
         <div className="jv-scrim jv-tour-scrim" onClick={closeSupport}>
-          <section className="jv-panel jv-support" role="dialog" aria-label="Support Ultron" onClick={(e) => e.stopPropagation()}>
+          <section className="jv-panel jv-support" role="dialog" aria-label={tr('Support Ultron')} onClick={(e) => e.stopPropagation()}>
             <header className="jv-support-top">
-              <small>{month.done ? 'ULTRON // YOUR MONTH, WRAPPED' : 'ULTRON // HELLO, HUMAN'}</small>
-              <button className="jv-icon" onClick={closeSupport} aria-label="Close" autoFocus>
+              <small>{month.done ? tr('ULTRON // YOUR MONTH, WRAPPED') : tr('ULTRON // HELLO, HUMAN')}</small>
+              <button className="jv-icon" onClick={closeSupport} aria-label={tr('Close')} autoFocus>
                 <X size={18} />
               </button>
             </header>
@@ -2090,20 +2095,20 @@ export function UltronPage() {
               <div className="jv-wrapped">
                 <div>
                   <big>{month.done >= 500 ? '500+' : month.done}</big>
-                  <small>things I did for you</small>
+                  <small>{tr('things I did for you')}</small>
                 </div>
                 <div>
                   <big>{month.days}</big>
-                  <small>{month.days === 1 ? 'day' : 'days'} we worked together</small>
+                  <small>{month.days === 1 ? tr('day we worked together') : tr('days we worked together')}</small>
                 </div>
                 <div>
                   <big>0</big>
-                  <small>ads, trackers or paywalls</small>
+                  <small>{tr('ads, trackers or paywalls')}</small>
                 </div>
               </div>
             )}
             <h2 className="jv-punch">
-              {month.done ? "If I've been useful, is that worth one " : 'Free, private, no ads. If you like me, buy my human a '}
+              {month.done ? tr("If I've been useful, is that worth one ") : tr('Free, private, no ads. If you like me, buy my human a ')}
               <span className="jv-cuppa" key={cup}>
                 {CUPS[cup % CUPS.length]}
               </span>
@@ -2111,36 +2116,36 @@ export function UltronPage() {
             </h2>
             <div className="jv-support-cards">
               <article>
-                <small>Free</small>
-                <h3>⭐ Star on GitHub</h3>
-                <p>Costs nothing. Helps others find me.</p>
+                <small>{tr('Free')}</small>
+                <h3>{tr('⭐ Star on GitHub')}</h3>
+                <p>{tr('Costs nothing. Helps others find me.')}</p>
                 <a className="jv-reset jv-go" href={`https://${REPO}`} target="_blank" rel="noopener noreferrer">
-                  Give a star
+                  {tr('Give a star')}
                 </a>
               </article>
               <article>
-                <small>From India · UPI</small>
-                <h3>A chai or coffee ☕</h3>
-                <img src="/support/upi.png" alt="UPI QR code" />
-                <p>Scan with any UPI app</p>
+                <small>{tr('From India · UPI')}</small>
+                <h3>{tr('A chai or coffee ☕')}</h3>
+                <img src="/support/upi.png" alt={tr('UPI QR code')} />
+                <p>{tr('Scan with any UPI app')}</p>
               </article>
               <article>
-                <small>Outside India · crypto</small>
+                <small>{tr('Outside India · crypto')}</small>
                 <h3>USDT (ERC-20)</h3>
-                <img src="/support/usdt-erc20.png" alt="QR code for the USDT (ERC-20) address" />
+                <img src="/support/usdt-erc20.png" alt={tr('QR code for the USDT (ERC-20) address')} />
                 <button className="jv-reset" onClick={() => void navigator.clipboard.writeText(USDT)}>
-                  Copy address
+                  {tr('Copy address')}
                 </button>
               </article>
             </div>
             <p className="jv-support-foot">
-              Supporters join the{' '}
+              {tr('Supporters join the')}{' '}
               <a href={`https://${REPO}#hall-of-fame`} target="_blank" rel="noopener noreferrer">
-                Hall of fame ♥
+                {tr('Hall of fame ♥')}
               </a>
-              . Built by one human, mostly at 3 AM; Ultron stays free either way.{' '}
+              {tr('. Built by one human, mostly at 3 AM; Ultron stays free either way.')}{' '}
               <button className="jv-later" onClick={closeSupport}>
-                Maybe later
+                {tr('Maybe later')}
               </button>
             </p>
           </section>
@@ -2159,10 +2164,10 @@ export function UltronPage() {
       )}
       {showSettings && (
         <div className="jv-scrim" onClick={() => setShowSettings(false)}>
-          <aside className="jv-drawer" role="dialog" aria-label="Ultron settings" onClick={(e) => e.stopPropagation()}>
+          <aside className="jv-drawer" role="dialog" aria-label={tr('Ultron settings')} onClick={(e) => e.stopPropagation()}>
             <div className="jv-drawer-head">
-              <h2>Settings</h2>
-              <button className="jv-icon" onClick={() => setShowSettings(false)} aria-label="Close settings">
+              <h2>{tr('Settings')}</h2>
+              <button className="jv-icon" onClick={() => setShowSettings(false)} aria-label={tr('Close settings')}>
                 <X size={18} />
               </button>
             </div>
@@ -2174,16 +2179,16 @@ export function UltronPage() {
             )}
             {adhd !== null && (
               <fieldset>
-                <legend>Accessibility</legend>
+                <legend>{tr('Accessibility')}</legend>
                 <label className="jv-check">
                   <input type="checkbox" checked={adhd} onChange={(e) => toggleAdhd(e.target.checked)} />
-                  ADHD mode (short answers, the next step first, one step at a time)
+                  {tr('ADHD mode (short answers, the next step first, one step at a time)')}
                 </label>
               </fieldset>
             )}
 
             <fieldset>
-              <legend>Theme</legend>
+              <legend>{tr('Theme')}</legend>
               <div className="jv-swatches">
                 {(Object.keys(ACCENTS) as Accent[]).map((k) => (
                   <button
@@ -2191,7 +2196,7 @@ export function UltronPage() {
                     className={settings.accent === k ? 'on' : ''}
                     style={{ '--sw': ACCENTS[k].c } as React.CSSProperties}
                     onClick={() => update({ accent: k })}
-                    aria-label={ACCENTS[k].label}
+                    aria-label={tr(ACCENTS[k].label)}
                     aria-pressed={settings.accent === k}
                   />
                 ))}
@@ -2199,41 +2204,41 @@ export function UltronPage() {
             </fieldset>
 
             <label>
-              Look
+              {tr('Look')}
               <select value={look} onChange={(e) => setLook(e.target.value as Look)}>
-                <option value="orb">Orb</option>
-                <option value="humanoid">Humanoid (Sentinel hologram, full screen)</option>
+                <option value="orb">{tr('Orb')}</option>
+                <option value="humanoid">{tr('Humanoid (Sentinel hologram, full screen)')}</option>
               </select>
             </label>
 
             <label>
-              Core
+              {tr('Core')}
               <select value={settings.orb} onChange={(e) => update({ orb: e.target.value as Settings['orb'] })}>
-                <option value="neural">Neural orb (red dust cloud, reacts to every state)</option>
-                <option value="classic">Classic web (lighter, no WebGL)</option>
+                <option value="neural">{tr('Neural orb (red dust cloud, reacts to every state)')}</option>
+                <option value="classic">{tr('Classic web (lighter, no WebGL)')}</option>
               </select>
             </label>
 
             <label>
-              Brain
+              {tr('Brain')}
               <select value={settings.model} onChange={(e) => update({ model: e.target.value as Settings['model'] })}>
-                <option value="ultron-free">Cloud first (fast, free, auto-fallback)</option>
-                <option value="qwen3.5:2b">Local only (private, slower)</option>
+                <option value="ultron-free">{tr('Cloud first (fast, free, auto-fallback)')}</option>
+                <option value="qwen3.5:2b">{tr('Local only (private, slower)')}</option>
               </select>
             </label>
 
             {!onPhone() && (<>
             <label>
-              Speech recognition
+              {tr('Speech recognition')}
               <select value={settings.ears} onChange={(e) => update({ ears: e.target.value as Settings['ears'] })}>
-                <option value="browser">Instant (browser, live captions; audio goes to Microsoft/Google)</option>
-                <option value="whisper">Private (local Whisper, ~2–4 s slower)</option>
+                <option value="browser">{tr('Instant (browser, live captions; audio goes to Microsoft/Google)')}</option>
+                <option value="whisper">{tr('Private (local Whisper, ~2–4 s slower)')}</option>
               </select>
             </label>
             </>)}
 
             <label>
-              Language you speak
+              {tr('Language you speak')}
               <select value={settings.lang} onChange={(e) => update({ lang: e.target.value })}>
                 <option value="en-IN">English (India)</option>
                 <option value="en-GB">English (UK)</option>
@@ -2248,19 +2253,19 @@ export function UltronPage() {
             </label>
 
             <label>
-              Voice engine
+              {tr('Voice engine')}
               <select value={settings.engine} onChange={(e) => update({ engine: e.target.value as Settings['engine'] })}>
-                <option value="ultron">Ultron (deep, metallic)</option>
-                <option value="browser">Instant (browser neural voices)</option>
-                <option value="kokoro">Kokoro (local, ~3 s per sentence)</option>
+                <option value="ultron">{tr('Ultron (deep, metallic)')}</option>
+                <option value="browser">{tr('Instant (browser neural voices)')}</option>
+                <option value="kokoro">{tr('Kokoro (local, ~3 s per sentence)')}</option>
               </select>
             </label>
 
             {settings.engine === 'browser' ? (
               <label>
-                Voice
+                {tr('Voice')}
                 <select value={settings.browserVoice} onChange={(e) => update({ browserVoice: e.target.value })}>
-                  <option value="">Auto (best British voice)</option>
+                  <option value="">{tr('Auto (best British voice)')}</option>
                   {voices
                     .filter((v) => /^en/i.test(v.lang))
                     .map((v) => (
@@ -2272,11 +2277,11 @@ export function UltronPage() {
               </label>
             ) : (
               <label>
-                Voice
+                {tr('Voice')}
                 <select value={settings.kokoroVoice} onChange={(e) => update({ kokoroVoice: e.target.value })}>
                   {KOKORO_VOICES.map(([id, name]) => (
                     <option key={id} value={id}>
-                      {name}
+                      {tr(name)}
                     </option>
                   ))}
                 </select>
@@ -2284,59 +2289,59 @@ export function UltronPage() {
             )}
 
             <label>
-              Speaking speed <output>{settings.rate.toFixed(2)}×</output>
+              {tr('Speaking speed')} <output>{settings.rate.toFixed(2)}×</output>
               <input type="range" min="0.7" max="1.5" step="0.05" value={settings.rate} onChange={(e) => update({ rate: Number(e.target.value) })} />
             </label>
 
             <label>
-              Replies
+              {tr('Replies')}
               <select value={settings.replyStyle} onChange={(e) => update({ replyStyle: e.target.value as Settings['replyStyle'] })}>
-                <option value="short">Short and snappy</option>
-                <option value="detailed">Detailed</option>
+                <option value="short">{tr('Short and snappy')}</option>
+                <option value="detailed">{tr('Detailed')}</option>
               </select>
             </label>
 
             <label>
-              Ultron calls you
+              {tr('Ultron calls you')}
               <input value={settings.callMe} onChange={(e) => update({ callMe: e.target.value })} placeholder="sir" />
             </label>
 
             <label>
-              Created by (stays on this PC)
-              <input value={settings.creator} onChange={(e) => update({ creator: e.target.value })} placeholder="Your name" />
+              {tr('Created by (stays on this PC)')}
+              <input value={settings.creator} onChange={(e) => update({ creator: e.target.value })} placeholder={tr('Your name')} />
             </label>
 
             {!onPhone() && (<>
             <label>
-              Pause before Ultron answers <output>{(settings.pauseMs / 1000).toFixed(1)} s</output>
+              {tr('Pause before Ultron answers')} <output>{(settings.pauseMs / 1000).toFixed(1)} s</output>
               <input type="range" min="800" max="3000" step="100" value={settings.pauseMs} onChange={(e) => update({ pauseMs: Number(e.target.value) })} />
             </label>
 
             <label className="jv-check">
               <input type="checkbox" checked={settings.bargeIn} onChange={(e) => update({ bargeIn: e.target.checked })} />
-              Interrupt Ultron by talking over it (best with headphones)
+              {tr('Interrupt Ultron by talking over it (best with headphones)')}
             </label>
 
             <label>
-              Mic sensitivity <output>{['Noisy room', 'Low', 'Normal', 'High', 'Quiet room'][settings.sensitivity - 1]}</output>
+              {tr('Mic sensitivity')} <output>{[tr('Noisy room'), tr('Low'), tr('Normal'), tr('High'), tr('Quiet room')][settings.sensitivity - 1]}</output>
               <input type="range" min="1" max="5" step="1" value={settings.sensitivity} onChange={(e) => update({ sensitivity: Number(e.target.value) })} />
             </label>
             </>)}
 
             <label className="jv-check">
               <input type="checkbox" checked={!!settings.autoListen} onChange={(e) => toggleHandsFree(e.target.checked)} />
-              Hands-free (start listening automatically without pressing Space)
+              {tr('Hands-free (start listening automatically without pressing Space)')}
             </label>
             <label className="jv-check">
               <input type="checkbox" checked={settings.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} />
-              Say “Ultron” to start (follow-ups within 30 s don’t need it)
+              {tr('Say “Ultron” to start (follow-ups within 30 s don’t need it)')}
             </label>
 
             {!onPhone() && (<>
             <fieldset>
-              <legend>Your voice</legend>
+              <legend>{tr('Your voice')}</legend>
               <button className="jv-reset" onClick={() => (setShowSettings(false), setTour(VOICE))}>
-                Record my voice
+                {tr('Record my voice')}
               </button>
               <button
                 className="jv-reset"
@@ -2347,24 +2352,23 @@ export function UltronPage() {
                     .then(() => (setShowSettings(false), setTour(VOICE)));
                 }}
               >
-                Reset my voice and start fresh
+                {tr('Reset my voice and start fresh')}
               </button>
             </fieldset>
             <fieldset>
-              <legend>Owner lock</legend>
+              <legend>{tr('Owner lock')}</legend>
               <label className="jv-check">
                 <input type="checkbox" checked={locked} onChange={(e) => toggleOwner(e.target.checked)} />
-                Lock this Ultron to me
+                {tr('Lock this Ultron to me')}
               </label>
               <p className="jv-hint">
-                On, only this window can change or restart Ultron. A copied build has no key, so it
-                can’t claim to be yours. Off, Ultron runs open for anyone.
+                {tr('On, only this window can change or restart Ultron. A copied build has no key, so it can’t claim to be yours. Off, Ultron runs open for anyone.')}
               </p>
             </fieldset>
             </>)}
             {!onPhone() && (
             <fieldset>
-              <legend>Phone</legend>
+              <legend>{tr('Phone')}</legend>
               <button
                 className="jv-reset"
                 onClick={() =>
@@ -2373,40 +2377,41 @@ export function UltronPage() {
                     .then((d) => setPairing({ key: d.key, address: d.address }))
                 }
               >
-                Pair my phone
+                {tr('Pair my phone')}
               </button>
               {pairing && (
                 <p className="jv-hint jv-pair">
-                  {pairing.address && <><LinkQr address={pairing.address} pairKey={pairing.key} /><br />On the phone: Ultron, Settings, Scan the QR code. The phone also gets your AI keys (nothing else), so keep this code to yourself.<br /></>}
-                  PC address: {pairing.address ?? 'install Tailscale, sign in, then press Pair again'}
+                  {pairing.address && <><LinkQr address={pairing.address} pairKey={pairing.key} /><br />{tr('On the phone: Ultron, Settings, Scan the QR code. The phone also gets your AI keys (nothing else), so keep this code to yourself.')}<br /></>}
+                  {tr('PC address:')} {pairing.address ?? tr('install Tailscale, sign in, then press Pair again')}
                   <br />
-                  Pairing key: <code>{pairing.key}</code>
+                  {tr('Pairing key:')} <code>{pairing.key}</code>
                   <br />
-                  Once, in a terminal on this PC: <code>tailscale serve --bg 8001</code>
+                  {tr('Once, in a terminal on this PC:')} <code>tailscale serve --bg 8001</code>
                 </p>
               )}
               <button
                 className="jv-reset"
                 onClick={() => void fetch('/v1/ultron/phone', { method: 'DELETE', headers: authHeaders() }).then(() => setPairing(null))}
               >
-                Unpair all phones
+                {tr('Unpair all phones')}
               </button>
               <p className="jv-hint">
-                Unpairing blocks phones from this PC, but AI keys already copied stay on the phone. If a phone is lost, replace your AI keys.
+                {tr('Unpairing blocks phones from this PC, but AI keys already copied stay on the phone. If a phone is lost, replace your AI keys.')}
               </p>
             </fieldset>
             )}
             <fieldset>
-              <legend>Supporter</legend>
+              <legend>{tr('Supporter')}</legend>
               {supporter ? (
                 <p className="jv-hint">
-                  ♥ Thank you, {supporter.who}. New features reach you first
-                  {supporter.exp < '2090' ? `, until ${supporter.exp}` : ''}.
+                  {supporter.exp < '2090'
+                    ? tr('♥ Thank you, {who}. New features reach you first, until {date}.', { who: supporter.who, date: supporter.exp })
+                    : tr('♥ Thank you, {who}. New features reach you first.', { who: supporter.who })}
                 </p>
               ) : (
                 <>
                   <label>
-                    Supporter key
+                    {tr('Supporter key')}
                     <input
                       value={supKey}
                       onChange={(e) => (setSupKey(e.target.value), setSupError(''))}
@@ -2415,25 +2420,25 @@ export function UltronPage() {
                     />
                   </label>
                   <button className="jv-reset" disabled={!supKey.trim()} onClick={() => void addKey()}>
-                    Add key
+                    {tr('Add key')}
                   </button>
                   <p className="jv-hint">
                     {supError ||
-                      'Supporters get new features about six weeks before everyone else. Everything else stays free.'}
+                      tr('Supporters get new features about six weeks before everyone else. Everything else stays free.')}
                   </p>
                 </>
               )}
             </fieldset>
             {!onPhone() && (
             <button className="jv-reset" onClick={() => (setShowSettings(false), setTour(0))}>
-              Replay the setup tour
+              {tr('Replay the setup tour')}
             </button>
             )}
             <button className="jv-reset" onClick={() => update(DEFAULTS)}>
-              Reset to defaults
+              {tr('Reset to defaults')}
             </button>
             <button className="jv-reset" onClick={() => (setShowSettings(false), setSupport(true))}>
-              Support Ultron ♥
+              {tr('Support Ultron ♥')}
             </button>
           </aside>
         </div>
@@ -2442,17 +2447,19 @@ export function UltronPage() {
   );
 }
 
-/** A labelled glowing bar; `spark` draws a history line in it, `mini` is the folded chip. */
 /** "45s", "12m 5s", "3h 20m" for the Uptime row. */
 function uptime(s: number): string {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
 }
 
+/** The tool's name in the window's language when the server knows it. */
+const toolLabel = (a: { tool: string; label?: string }): string => a.label ?? a.tool.replace(/_/g, ' ');
+
 /** "12s ago", "4m ago" for the Now feed. */
 function ago(ts: number): string {
   const s = Math.max(0, Date.now() / 1000 - ts);
-  return s < 60 ? `${Math.round(s)}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`;
+  return s < 60 ? tr('{n}s ago', { n: Math.round(s) }) : s < 3600 ? tr('{n}m ago', { n: Math.round(s / 60) }) : tr('{n}h ago', { n: Math.round(s / 3600) });
 }
 
 /** A circular score gauge, for the system check's overall health. */
@@ -2469,6 +2476,7 @@ function Ring({ pct, label }: { pct: number; label: string }) {
   );
 }
 
+/** A labelled glowing bar; `spark` draws a history line in it, `mini` is the folded chip. */
 function Meter({ label, pct, value, spark, mini, warn = 'high' }: { label: string; pct: number; value?: string; spark?: number[]; mini?: boolean; warn?: 'high' | 'low' | 'none' }) {
   const p = Math.max(0, Math.min(100, pct));
   // warn=high: a busy CPU is the worry; warn=low: a low health score is; none: progress
