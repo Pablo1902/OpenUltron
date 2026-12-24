@@ -133,6 +133,7 @@ class PilotService : AccessibilityService() {
                     acted = true
                     break
                 }
+                if (step.cmd == "open" && did.any { it.startsWith("${line.trim()} -> $NO_APP") }) return "There is no app called ${step.text} on this phone."
                 // The same step on the same screen, three times: it isn't working.
                 same = if (line.trim() + screen.text == last) same + 1 else 1
                 last = line.trim() + screen.text
@@ -329,7 +330,7 @@ class PilotService : AccessibilityService() {
             val apps = apps()
             val want = name.trim().lowercase()
             val (label, pkg) = apps.firstOrNull { it.first.lowercase() == want } ?: apps.filter { want in it.first.lowercase() || it.first.lowercase() in want }.maxByOrNull { it.first.length }
-                ?: return "no app called \"$name\" on this phone"
+                ?: return "$NO_APP \"$name\" on this phone"
             if (PilotRules.blocked(pkg, label)) throw Stopped("I stay out of money, password and permission apps. Please open $label yourself.")
             if (pkg == front) return "$label is already open and in front: go on from this screen, don't open it again"
             packageManager.getLaunchIntentForPackage(pkg) ?: return "$label can't be opened"
@@ -427,6 +428,7 @@ class PilotService : AccessibilityService() {
 
     companion object {
         const val ROUNDS = 25 // screens looked at per request
+        private const val NO_APP = "no app called"
         @Volatile var on: PilotService? = null
     }
 }
