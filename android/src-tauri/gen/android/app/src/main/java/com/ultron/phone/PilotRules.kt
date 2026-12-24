@@ -1,13 +1,40 @@
 package com.ultron.phone
 
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
 /** Pilot's rules: plain functions with no Android in them, so PilotRulesTest checks them on any PC. */
 object PilotRules {
-    /** The first answer. A free AI fails now and then for a second, so everyone is asked twice before giving up. */
-    fun <R> twice(routes: List<R>, pause: () -> Unit, ask: (R) -> String?): String? {
-        for (r in routes) ask(r)?.let { return it }
-        if (routes.isNotEmpty()) pause()
-        for (r in routes) ask(r)?.let { return it }
+    /**
+     * The first answer. One that says nothing for [patience] ms gets company from the next, and whoever answers is asked
+     * first from then on: a stuck AI costs time once, not at every step. A free AI fails now and then for a second, so
+     * everyone is asked twice before giving up.
+     */
+    fun <R> quickest(routes: MutableList<R>, patience: Long, pause: () -> Unit, ask: (R) -> String?): String? {
+        repeat(2) { round ->
+            if (round == 1 && routes.isNotEmpty()) pause()
+            val waiting = ArrayDeque(routes)
+            val said = LinkedBlockingQueue<Pair<R, String>>()
+            var busy = 0
+            while (waiting.isNotEmpty() || busy > 0) {
+                waiting.removeFirstOrNull()?.let { r -> busy++; thread(isDaemon = true) { said.put(r to (runCatching { ask(r) }.getOrNull() ?: "")) } }
+                val (r, text) = (if (waiting.isEmpty()) said.take() else said.poll(patience, TimeUnit.MILLISECONDS)) ?: continue
+                busy--
+                if (text.isEmpty()) continue
+                routes.remove(r)
+                routes.add(0, r)
+                return text
+            }
+        }
         return null
+    }
+
+    /** Why no AI answered, from the last code one of them sent. */
+    fun silent(code: Int): String = when (code) {
+        429, 402 -> "My AI's limit is used up for now. Try again later, or add another free key in Settings, AI and keys."
+        401, 403 -> "My AI key wasn't accepted. Please check it in Settings, AI and keys."
+        else -> "None of my AIs answered. Try again in a moment."
     }
 
     private val RESULT = Regex("""(?:=|\b(?:is|equals|shows?))\s*(-?\d[\d,.]*)""", RegexOption.IGNORE_CASE)

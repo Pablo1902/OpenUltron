@@ -13,7 +13,7 @@ export const NOTES: Notes[] = [
       ['The voice you choose', 'Male or female now also applies when Ultron speaks with your phone’s own voices.'],
       ['Your language', 'Ultron answers in the language you speak, English or Hindi.'],
       ['Your own look', 'The neural orb is the default. Choose another in Settings, Look and theme, or say “humanoid mode” and “orb mode”.'],
-      ['Pilot swipes', 'It moves through video feeds like a finger does, and does every part of a longer request.'],
+      ['A quicker Pilot', 'It no longer waits for a busy AI at every step. It also swipes through video feeds and does every part of a longer request.'],
       ['Fixed', 'The humanoid no longer stays black on phones short of memory, and the chat never claims it took a picture or sent a message.'],
     ],
   },

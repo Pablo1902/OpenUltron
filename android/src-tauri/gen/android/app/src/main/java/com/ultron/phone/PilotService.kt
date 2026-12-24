@@ -27,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
@@ -52,7 +53,8 @@ class PilotService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var lastEvent = 0L
     @Volatile private var stopped = ""
-    @Volatile private var http: HttpURLConnection? = null
+    private val calls: MutableSet<HttpURLConnection> = ConcurrentHashMap.newKeySet() // the AIs being asked now
+    @Volatile private var refused = 0
     @Volatile private var running = false
     private var volumeAt = 0L
     private var bar: LinearLayout? = null
@@ -76,8 +78,10 @@ class PilotService : AccessibilityService() {
         if (!running) return
         stopped = why
         answers.offer(false)
-        http?.let { c -> Thread { c.disconnect() }.start() }
+        hangUp()
     }
+
+    private fun hangUp() = calls.toList().forEach { c -> Thread { c.disconnect() }.start() }
 
     /** Does the request, off the main thread. Returns what to tell the user. */
     fun fly(request: String, routes: List<PilotRoute>): String {
@@ -86,14 +90,14 @@ class PilotService : AccessibilityService() {
             running = true
             stopped = ""
         }
-        val said = try { drive(request, routes) } catch (e: Stopped) { e.message!! } catch (_: Exception) { "Pilot hit a problem, so I stopped." }
+        val said = try { drive(request, routes.toMutableList()) } catch (e: Stopped) { e.message!! } catch (_: Exception) { "Pilot hit a problem, so I stopped." }
         running = false
         show(said, null)
         main.postDelayed({ if (!running) hide() }, 8000)
         return said
     }
 
-    private fun drive(request: String, routes: List<PilotRoute>): String {
+    private fun drive(request: String, routes: MutableList<PilotRoute>): String {
         val did = ArrayList<String>()
         var last = ""
         var same = 0
@@ -106,6 +110,7 @@ class PilotService : AccessibilityService() {
                 // Nothing at all from the start: an app update can leave Android's switch on but dead.
                 return if (did.isEmpty() && screen.pkg.isEmpty()) "Android isn't showing me your screen. In its Accessibility settings, switch Ultron Pilot off and on again."
                 else "I can't see this screen, Android keeps it private. Please do this part yourself."
+            show("Thinking", listOf("STOP"))
             val reply = ask(routes, "Request: $request\n\nDone so far:\n${did.takeLast(12).joinToString("\n").ifEmpty { "(nothing yet)" }}\n\nScreen now:\n${screen.text}")
             if (BuildConfig.DEBUG) android.util.Log.d("UltronPilot", "SCREEN\n${screen.text}\nREPLY\n$reply") // never in a release: screens hold personal text
             var acted = false
@@ -337,13 +342,14 @@ class PilotService : AccessibilityService() {
     }
 
     // --------------------------------------------------------------- asking
-    private fun ask(routes: List<PilotRoute>, user: String): String {
-        PilotRules.twice(routes, { SystemClock.sleep(2_000) }) { r ->
+    private fun ask(routes: MutableList<PilotRoute>, user: String): String {
+        refused = 0
+        val said = PilotRules.quickest(routes, 6_000, { check(); SystemClock.sleep(2_000) }) { r ->
             check()
             var c: HttpURLConnection? = null
             try {
                 c = URL(r.url).openConnection() as HttpURLConnection
-                http = c
+                calls.add(c)
                 c.instanceFollowRedirects = false // the key goes nowhere else
                 c.connectTimeout = 8_000
                 c.readTimeout = 25_000
@@ -354,20 +360,20 @@ class PilotService : AccessibilityService() {
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", PilotRules.PROMPT)).put(JSONObject().put("role", "user").put("content", user))
                 val body = JSONObject(r.body.toString()).put("messages", messages).put("stream", false)
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
-                if (c.responseCode != 200) return@twice null
+                if (c.responseCode != 200) { refused = c.responseCode; return@quickest null }
                 val text = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
                 val plain = text.replace(Regex("(?s)<think>.*?</think>"), "").trim()
-                if (plain.isNotEmpty() && plain != "null") return@twice plain
+                if (plain.isNotEmpty() && plain != "null") return@quickest plain
             } catch (_: Exception) {
                 // this one is busy or away: the next one answers
             } finally {
-                http = null
-                c?.disconnect()
+                c?.let { calls.remove(it); it.disconnect() }
             }
             null
-        }?.let { return it }
+        }
+        hangUp() // whoever is still thinking about this screen
         check()
-        throw Stopped("None of my AIs answered. Try again in a moment.")
+        return said ?: throw Stopped(PilotRules.silent(refused))
     }
 
     /** Your yes, on Ultron's own bar. No answer in 30 seconds means no. */

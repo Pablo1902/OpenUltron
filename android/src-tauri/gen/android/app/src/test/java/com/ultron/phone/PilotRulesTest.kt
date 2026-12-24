@@ -80,14 +80,36 @@ class PilotRulesTest {
 
     @Test fun asksEveryAiASecondTimeBeforeGivingUp() {
         val asked = mutableListOf<String>()
-        fun run(answers: List<String?>): String? { asked.clear(); return PilotRules.twice(listOf("a", "b"), { asked += "pause" }) { r -> asked += r; answers[asked.count { it != "pause" } - 1] } }
+        fun run(answers: List<String?>): String? { asked.clear(); return PilotRules.quickest(mutableListOf("a", "b"), 5_000, { asked += "pause" }) { r -> asked += r; answers[asked.count { it != "pause" } - 1] } }
         assertEquals("ok", run(listOf("ok")))
         assertEquals(listOf("a"), asked)
         assertEquals("ok", run(listOf(null, null, "ok")))
         assertEquals(listOf("a", "b", "pause", "a"), asked)
         assertEquals(null, run(listOf(null, null, null, null)))
         assertEquals(5, asked.size)
-        assertEquals(null, PilotRules.twice(emptyList<String>(), { error("no pause") }) { "x" })
+        assertEquals(null, PilotRules.quickest(mutableListOf<String>(), 5_000, { error("no pause") }) { "x" })
+    }
+
+    @Test fun aStuckAiCostsTimeOnlyOnce() {
+        val ways = mutableListOf("stuck", "quick")
+        val step = { val t = System.nanoTime(); val said = PilotRules.quickest(ways, 300, { error("no pause") }) { r -> if (r == "stuck") Thread.sleep(3_000); r }; said to (System.nanoTime() - t) / 1_000_000 }
+        val (first, waited) = step()
+        assertEquals("quick", first)
+        assertTrue("$waited ms", waited in 250..1_500)
+        assertEquals(listOf("quick", "stuck"), ways)
+        val (second, after) = step()
+        assertEquals("quick", second)
+        assertTrue("$after ms", after < 250)
+    }
+
+    @Test fun aSlowAiStillCounts() {
+        assertEquals("slow", PilotRules.quickest(mutableListOf("slow", "broken"), 50, { error("no pause") }) { r -> if (r == "broken") error("away") else { Thread.sleep(300); r } })
+    }
+
+    @Test fun saysWhyNoAiAnswered() {
+        assertTrue("limit" in PilotRules.silent(429))
+        assertTrue("key" in PilotRules.silent(401))
+        assertTrue("Try again" in PilotRules.silent(503))
     }
 
     @Test fun aResultMustBeOnTheScreen() {
