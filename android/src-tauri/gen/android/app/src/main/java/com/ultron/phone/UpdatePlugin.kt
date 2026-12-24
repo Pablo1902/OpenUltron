@@ -1,9 +1,14 @@
 package com.ultron.phone
 
 import android.app.Activity
+import android.app.DownloadManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
+import android.database.Cursor
+import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import app.tauri.annotation.Command
@@ -16,8 +21,7 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
@@ -36,6 +40,7 @@ class UpdateArgs {
 @TauriPlugin
 class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
     private val work = Executors.newSingleThreadExecutor()
+    private val downloads = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     private val file get() = File(activity.cacheDir, "update/Ultron.apk") // private: no other app can change it
 
     /** The version you have, the kinds of phone chip it runs on, and the version waiting to be installed. */
@@ -57,47 +62,75 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
         if (!UpdateRules.allowed(a.url, a.sha256)) return invoke.reject("That isn't an Ultron update.")
         work.execute {
             val part = File(activity.cacheDir, "update/Ultron.part")
-            var c: HttpURLConnection? = null
             try {
-                part.parentFile?.mkdirs()
-                c = URL(a.url).openConnection() as HttpURLConnection // GitHub sends it on to its own storage, https only
-                c.connectTimeout = 15_000
-                c.readTimeout = 30_000
-                if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
-                val size = c.contentLength.toLong()
-                if (size > UpdateRules.MAX) throw IOException("too big")
-                if (activity.cacheDir.usableSpace < maxOf(size, 0) * 3) return@execute invoke.reject("Your phone is almost full. Free some space and try again.")
+                val id = fetch(a.url) { percent -> a.onData.send(JSObject().apply { put("percent", percent) }) }
+                // Checked in the private copy, so nothing can change it afterwards.
                 val sha = MessageDigest.getInstance("SHA-256")
-                var done = 0L
-                var told = -1
-                c.inputStream.use { from ->
-                    part.outputStream().use { to ->
-                        val buf = ByteArray(1 shl 16)
-                        while (true) {
-                            val n = from.read(buf)
-                            if (n < 0) break
-                            done += n
-                            if (done > UpdateRules.MAX) throw IOException("too big")
-                            sha.update(buf, 0, n)
-                            to.write(buf, 0, n)
-                            val percent = if (size > 0) (done * 100 / size).toInt() else 0
-                            if (percent != told) { told = percent; a.onData.send(JSObject().apply { put("percent", percent) }) }
-                        }
-                    }
+                part.parentFile?.mkdirs()
+                DigestInputStream(ParcelFileDescriptor.AutoCloseInputStream(downloads.openDownloadedFile(id)), sha).use { from ->
+                    part.outputStream().use { from.copyTo(it) }
                 }
+                downloads.remove(id)
                 val mine = activity.packageManager.getPackageInfo(activity.packageName, 0)
                 if (sha.digest().joinToString("") { "%02x".format(it) } != a.sha256 || newer(part, mine) == null || !part.renameTo(file)) {
                     return@execute invoke.reject("The download was damaged. Please try again.")
                 }
                 invoke.resolve()
-            } catch (_: IOException) {
+            } catch (_: PhoneFull) {
+                invoke.reject("Your phone is almost full. Free some space and try again.")
+            } catch (_: Exception) {
                 invoke.reject("The download stopped. Check your internet and try again.")
             } finally {
-                c?.disconnect()
                 part.delete()
             }
         }
     }
+
+    private class PhoneFull : IOException()
+
+    /**
+     * Android's own DownloadManager fetches it: since Android 15 an app you leave loses its internet after
+     * a few seconds. It goes on when Ultron is closed too, and "Install now" picks it up again.
+     */
+    private fun fetch(url: String, onPercent: (Int) -> Unit): Long {
+        var id = -1L
+        downloads.query(DownloadManager.Query()).use { q -> // only Ultron's own; the AI model is one of them
+            while (q.moveToNext()) {
+                val from = q.getString(q.getColumnIndexOrThrow(DownloadManager.COLUMN_URI))
+                val status = q.num(DownloadManager.COLUMN_STATUS).toInt()
+                val good = status != DownloadManager.STATUS_FAILED && status != DownloadManager.STATUS_PAUSED
+                if (from == url && good && id < 0) id = q.num(DownloadManager.COLUMN_ID)
+                else if (UpdateRules.ours(from)) downloads.remove(q.num(DownloadManager.COLUMN_ID))
+            }
+        }
+        if (id < 0) {
+            id = downloads.enqueue(
+                DownloadManager.Request(Uri.parse(url)).setTitle("Ultron update").setDestinationInExternalFilesDir(activity, null, "update.apk"),
+            )
+        }
+        var last = -1L
+        var still = 0 // looks without a new byte; not a clock, because Android may pause Ultron in between
+        while (true) {
+            downloads.query(DownloadManager.Query().setFilterById(id)).use { q ->
+                if (!q.moveToFirst()) throw IOException("cancelled")
+                val done = q.num(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                val size = q.num(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                val status = q.num(DownloadManager.COLUMN_STATUS).toInt()
+                val full = status == DownloadManager.STATUS_FAILED && q.num(DownloadManager.COLUMN_REASON).toInt() == DownloadManager.ERROR_INSUFFICIENT_SPACE
+                // Still to come: our checked copy and the installed app.
+                if (full || (size > 0 && activity.cacheDir.usableSpace < size * 2)) { downloads.remove(id); throw PhoneFull() }
+                if (status == DownloadManager.STATUS_FAILED || maxOf(size, done) > UpdateRules.MAX) { downloads.remove(id); throw IOException("failed") }
+                if (size > 0 && done != last) onPercent((done * 100 / size).toInt())
+                if (status == DownloadManager.STATUS_SUCCESSFUL) return id
+                still = if (done != last) 0 else still + 1
+                last = done
+            }
+            if (still > 40) throw IOException("no internet")
+            Thread.sleep(500)
+        }
+    }
+
+    private fun Cursor.num(column: String) = getLong(getColumnIndexOrThrow(column))
 
     /** Android shows its own install screen. The first time, it asks to allow installs from Ultron. */
     @Command
@@ -125,6 +158,8 @@ object UpdateRules {
     const val MAX = 300_000_000L
     private val FROM = Regex("https://github\\.com/codeWithNitish01/OpenUltron/releases/download/android-v[0-9A-Za-z.-]+/[0-9A-Za-z.-]+\\.apk")
 
+    fun ours(url: String) = FROM.matches(url)
+
     /** Only this project's own Android releases, and only with the fingerprint GitHub gives for the file. */
-    fun allowed(url: String, sha256: String) = FROM.matches(url) && Regex("[0-9a-f]{64}").matches(sha256)
+    fun allowed(url: String, sha256: String) = ours(url) && Regex("[0-9a-f]{64}").matches(sha256)
 }

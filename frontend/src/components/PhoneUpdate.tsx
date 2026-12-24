@@ -26,7 +26,8 @@ export function useUpdate(free: boolean) {
       setMine(phone.version);
       const u = byHand || checkIsDue() ? await findUpdate(phone) : lastFound(phone);
       setUpdate(u);
-      setStep(u ? (phone.ready.split('-')[0] === u.version ? 'ready' : 'found') : byHand ? 'newest' : 'none');
+      const now = u ? (phone.ready.split('-')[0] === u.version ? 'ready' : 'found') : byHand ? 'newest' : 'none';
+      setStep((was) => (was === 'failed' && now === 'found' && !byHand ? was : now)); // back in Ultron: still say what went wrong
       if (u) byHand ? setOpen(true) : setAsking(mayAsk(u.version));
     } catch {
       // by itself: silent, it tries again next time
@@ -102,10 +103,12 @@ export function UpdateSheet({ s }: { s: State }) {
         ) : (
           <p className="ph-fine">{step === 'ready' ? 'Downloaded. Android asks you to confirm.' : 'Your settings, keys and memory stay. The first time, Android asks you to allow installs from Ultron.'}</p>
         )}
-        <button className="ph-start" disabled={loading} onClick={() => void s.go()}>
-          {loading ? 'Downloading' : step === 'ready' ? 'Install' : step === 'failed' ? 'Try again' : 'Install now'}
-        </button>
-        <button className="up-later" autoFocus onClick={s.close}>{loading ? 'Hide' : 'Later'}</button>
+        <div className="up-do">
+          <button className="ph-start" disabled={loading} onClick={() => void s.go()}>
+            {loading ? 'Downloading' : step === 'ready' ? 'Install' : step === 'failed' ? 'Try again' : 'Install now'}
+          </button>
+          <button className="up-later" autoFocus onClick={s.close}>{loading ? 'Hide' : 'Later'}</button>
+        </div>
       </section>
     </div>
   );
@@ -134,7 +137,8 @@ export function UpdateRow({ s }: { s: State }) {
 
 const CSS = `
 .up-over{position:fixed!important;z-index:12} /* over Settings too */
-.up{position:relative;align-items:center;text-align:center;padding-top:28px}
+.up{position:relative;align-items:center;text-align:center;padding-top:28px;padding-bottom:0}
+.up-do{position:sticky;bottom:0;z-index:1;flex:none;align-self:stretch;display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 0 max(env(safe-area-inset-bottom),16px);background:#170808}
 .up-x{position:absolute!important;top:14px;right:12px}
 .up-ring{position:relative;flex:none;display:grid;place-items:center;width:112px;height:112px;margin-bottom:4px;color:var(--text)}
 .up-ring svg:first-child{position:absolute;inset:0;transform:rotate(-90deg);fill:none;stroke:color-mix(in srgb,var(--acc) 38%,#170808);stroke-width:5;stroke-dasharray:1.6 4.05}
@@ -145,15 +149,16 @@ const CSS = `
 .up ul{align-self:stretch;margin:4px 24px;padding:0;list-style:none;text-align:left;font-size:16px;line-height:1.45}
 .up li{padding:11px 0;border-top:1px solid var(--edge);overflow-wrap:anywhere}
 .up .up-error{color:#ffb4a6}
-.up .ph-start{flex:none;align-self:stretch;margin-top:4px;font-variant-numeric:tabular-nums}
+.up .ph-start{flex:none;align-self:stretch;font-variant-numeric:tabular-nums}
 .up .ph-start:disabled{background:rgba(255,255,255,.12);color:var(--text)}
-.up-later{flex:none;min-height:48px;min-width:120px;margin-top:-6px;border:0;border-radius:24px;background:none;color:var(--muted);font:500 16px "Geist Variable",sans-serif}
+.up-later{flex:none;min-height:48px;min-width:120px;border:0;border-radius:24px;background:none;color:var(--muted);font:500 16px "Geist Variable",sans-serif}
 .up-row{display:flex;align-items:center;gap:14px;padding:14px 14px 14px 18px;border:1px solid var(--edge);border-radius:22px;background:#1d0b0b}
 .up-row.on{border-color:color-mix(in srgb,var(--acc) 70%,#fff)}
 .up-row span{flex:1;min-width:0}.up-row b{display:block;font-size:17px;font-weight:500;color:var(--text)}
 .up-row small{display:block;margin-top:3px;font-size:14px;line-height:1.4;color:var(--muted)}
 .jv-phone .jv-drawer .up-row .jv-reset{flex:none;height:48px;padding:0 18px;margin:0}
 .jv-phone .jv-drawer .up-row.on .jv-reset{border-color:transparent;background:var(--text);color:#1a0505}
+@media (max-height:480px){.up-do{flex-direction:row-reverse;padding-inline:8px}.up .ph-start{flex:1;margin:0}}
 @media (max-width:359px){.up-row{flex-wrap:wrap}.up-row .jv-reset{width:100%}}
 @media (prefers-reduced-motion:reduce){.up-over,.up-over .up{animation:none}}
 `;
