@@ -31,7 +31,7 @@ click "Name"                 tap the control with exactly that name from the lis
 click #N                     only for a control that has a number and no name; same name twice: click #N "Name"
 type #N "text"               replace the text in field N
 press back | home | enter | notifications
-scroll down | scroll up      add #N to scroll inside control N
+scroll down | scroll up      add #N to scroll inside control N; "swipe up" (next video) is scroll down
 wait MS                      at most 3000
 done "summary"               the request is finished, or can't be done: one short sentence
 
@@ -54,7 +54,7 @@ press enter"""
 
     data class Step(val cmd: String, val id: Int? = null, val text: String = "")
 
-    private val LINE = Regex("""^(open|click|type|press|scroll|wait|done)\b\s*(.*)$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val LINE = Regex("""^(open|click|type|press|scroll|swipe|wait|done)\b\s*(.*)$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val OPEN_TYPE = Regex("""^\s*type\b[^"]*"(?:[^"\\]|\\.)*$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val QUOTED = Regex(""""((?:[^"\\]|\\.)*)"""")
     private val NUM = Regex("""#(\d{1,4})""")
@@ -118,6 +118,8 @@ press enter"""
             "type" -> if (id != null && q != null) Step(cmd, id, text) else null
             "press" -> rest.trim('"').lowercase().takeIf { it in KEYS }?.let { Step(cmd, null, it) }
             "scroll" -> Step(cmd, id, if (Regex("""\bup\b""").containsMatchIn(rest.lowercase())) "up" else "down")
+            // A finger swipe moves the content the other way: "swipe up" is the next video, scroll down.
+            "swipe" -> Step("scroll", id, if (Regex("""\bdown\b""").containsMatchIn(rest.lowercase())) "up" else "down")
             "wait" -> Step(cmd, null, (Regex("""\d{1,6}""").find(rest)?.value?.toInt() ?: 500).coerceAtMost(3000).toString())
             else -> (if (q != null) text else rest).takeIf { it.isNotBlank() }?.let { Step(cmd, null, it) }
         }

@@ -257,12 +257,19 @@ class PilotService : AccessibilityService() {
             }
             "scroll" -> {
                 val target = item?.node ?: screen.items.map { it.node }.filter { it.isScrollable }.maxByOrNull { val r = Rect(); it.getBoundsInScreen(r); r.width() * r.height() }
-                    ?: return "nothing scrolls here"
-                val way = if (s.text == "up") AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                if (!target.performAction(way)) return "it doesn't scroll further"
-                // A list moves a page at a time, a web page only a fifth of one.
-                if (target.className?.contains("WebView") == true) repeat(2) { SystemClock.sleep(150); target.performAction(way) }
-                "ok"
+                // Only up/down: "forward" on a sideways pager (TikTok) opens the creator's profile.
+                val way = (if (s.text == "up") AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP else AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN).id
+                if (target != null && target.actionList.any { it.id == way } && target.performAction(way)) {
+                    // A list moves a page at a time, a web page only a fifth of one.
+                    if (target.className?.contains("WebView") == true) repeat(2) { SystemClock.sleep(150); target.performAction(way) }
+                    settle()
+                    if (readOnce().text != screen.text) return "ok"
+                }
+                // Video feeds (TikTok, YouTube Shorts) have no up/down action, or ignore it: move a finger instead.
+                val r = Rect().also { target?.getBoundsInScreen(it) }
+                if (r.isEmpty) r.set(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+                if (swipe(r, s.text == "up")) { settle(); if (readOnce().text != screen.text) return "ok" }
+                if (target == null) "nothing scrolls here" else "it doesn't scroll further"
             }
             else -> { SystemClock.sleep(s.text.toLong()); "ok" }
         }
@@ -283,8 +290,19 @@ class PilotService : AccessibilityService() {
         val r = Rect()
         n.getBoundsInScreen(r)
         if (r.isEmpty) return false
+        return gesture(Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }, 60)
+    }
+
+    /** A finger up the middle of [r] (content moves down, "scroll down"), or down it for [up]. */
+    private fun swipe(r: Rect, up: Boolean): Boolean {
+        val (from, to) = if (up) 0.3f to 0.7f else 0.7f to 0.3f
+        // Slow, so a list doesn't fly past what Pilot has to read.
+        return gesture(Path().apply { moveTo(r.exactCenterX(), r.top + r.height() * from); lineTo(r.exactCenterX(), r.top + r.height() * to) }, 700)
+    }
+
+    private fun gesture(path: Path, ms: Long): Boolean {
         val done = SynchronousQueue<Boolean>()
-        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }, 0, 60)).build()
+        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build()
         return dispatchGesture(g, object : GestureResultCallback() {
             override fun onCompleted(d: GestureDescription?) { done.offer(true, 1, TimeUnit.SECONDS) }
             override fun onCancelled(d: GestureDescription?) { done.offer(false, 1, TimeUnit.SECONDS) }
