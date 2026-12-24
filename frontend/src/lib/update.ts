@@ -86,6 +86,6 @@ export function mayAsk(version: string, now = Date.now()): boolean {
 export function download(u: Update, onPercent: (n: number) => void): Promise<void> {
   const onData = new Channel<{ percent: number }>();
   onData.onmessage = (m) => onPercent(m.percent);
-  return invoke('plugin:ultronupdate|get', { url: u.url, sha256: u.sha256, onData });
+  return invoke('plugin:ultronupdate|get', { url: u.url, sha256: u.sha256, mb: u.mb, onData });
 }
 export const install = (): Promise<void> => invoke('plugin:ultronupdate|install');

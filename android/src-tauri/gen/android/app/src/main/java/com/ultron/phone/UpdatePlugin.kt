@@ -9,6 +9,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import app.tauri.annotation.Command
@@ -29,6 +30,7 @@ import java.util.concurrent.Executors
 class UpdateArgs {
     var url: String = ""
     var sha256: String = ""
+    var mb: Long = 0
     lateinit var onData: Channel
 }
 
@@ -63,7 +65,7 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
         work.execute {
             val part = File(activity.cacheDir, "update/Ultron.part")
             try {
-                val id = fetch(a.url) { percent -> a.onData.send(JSObject().apply { put("percent", percent) }) }
+                val id = fetch(a.url, a.mb) { percent -> a.onData.send(JSObject().apply { put("percent", percent) }) }
                 // Checked in the private copy, so nothing can change it afterwards.
                 val sha = MessageDigest.getInstance("SHA-256")
                 part.parentFile?.mkdirs()
@@ -92,7 +94,7 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
      * Android's own DownloadManager fetches it: since Android 15 an app you leave loses its internet after
      * a few seconds. It goes on when Ultron is closed too, and "Install now" picks it up again.
      */
-    private fun fetch(url: String, onPercent: (Int) -> Unit): Long {
+    private fun fetch(url: String, mb: Long, onPercent: (Int) -> Unit): Long {
         var id = -1L
         downloads.query(DownloadManager.Query()).use { q -> // only Ultron's own; the AI model is one of them
             while (q.moveToNext()) {
@@ -104,12 +106,15 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
             }
         }
         if (id < 0) {
+            // Room for the download, our checked copy and the installed app.
+            if (activity.cacheDir.usableSpace < mb * 3_000_000) throw PhoneFull()
             id = downloads.enqueue(
                 DownloadManager.Request(Uri.parse(url)).setTitle("Ultron update").setDestinationInExternalFilesDir(activity, null, "update.apk"),
             )
         }
         var last = -1L
-        var still = 0 // looks without a new byte; not a clock, because Android may pause Ultron in between
+        var still = 0L // milliseconds without a new byte. One look counts 2 s at most: Android may pause Ultron in between
+        var looked = SystemClock.elapsedRealtime()
         while (true) {
             downloads.query(DownloadManager.Query().setFilterById(id)).use { q ->
                 if (!q.moveToFirst()) throw IOException("cancelled")
@@ -117,15 +122,16 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
                 val size = q.num(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
                 val status = q.num(DownloadManager.COLUMN_STATUS).toInt()
                 val full = status == DownloadManager.STATUS_FAILED && q.num(DownloadManager.COLUMN_REASON).toInt() == DownloadManager.ERROR_INSUFFICIENT_SPACE
-                // Still to come: our checked copy and the installed app.
-                if (full || (size > 0 && activity.cacheDir.usableSpace < size * 2)) { downloads.remove(id); throw PhoneFull() }
+                if (full) { downloads.remove(id); throw PhoneFull() }
                 if (status == DownloadManager.STATUS_FAILED || maxOf(size, done) > UpdateRules.MAX) { downloads.remove(id); throw IOException("failed") }
                 if (size > 0 && done != last) onPercent((done * 100 / size).toInt())
                 if (status == DownloadManager.STATUS_SUCCESSFUL) return id
-                still = if (done != last) 0 else still + 1
+                val now = SystemClock.elapsedRealtime()
+                still = if (done != last) 0 else still + minOf(now - looked, 2000)
+                looked = now
                 last = done
             }
-            if (still > 40) throw IOException("no internet")
+            if (still > 25_000) throw IOException("no internet")
             Thread.sleep(500)
         }
     }
