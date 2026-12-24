@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 
 from ultron import languages
 from ultron.engine.openai_compat_engines import normalize_openai_base_url
+from ultron.first_run import ollama_host
 from ultron.server.cloud_router import _int_env
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
@@ -100,7 +101,7 @@ def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
     return f"{base}/chat/completions", {"Authorization": f"Bearer {key}"}, model
 
 
-LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
+LOCAL_URL = ollama_host()
 LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b")
 
 # The yes and no words come from the language packs (src/ultron/languages).
