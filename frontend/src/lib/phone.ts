@@ -170,8 +170,8 @@ export async function listenOnce(lang: string): Promise<string> {
   return r?.text ?? '';
 }
 
-export async function speakNative(text: string, lang: string): Promise<void> {
-  await invoke('plugin:ultronvoice|speak', { text, lang });
+export async function speakNative(text: string, lang: string, male: boolean, rate: number): Promise<void> {
+  await invoke('plugin:ultronvoice|speak', { text, lang, male, rate });
 }
 
 export function stopNative(): void {
@@ -210,6 +210,19 @@ export function cameraCommand(said: string, now: Cam): Cam | 'on' | 'off' | null
   const m = s.match(/^(?:(?:open|start|turn on|switch|use|show) )?(back|rear|front|selfie|both|dual) cameras?$/);
   if (m) return /front|selfie/.test(m[1]) ? 'front' : /both|dual/.test(m[1]) ? 'both' : 'back';
   return /^((open|start|turn on) (vision|camera)|vision)$/.test(s) ? 'on' : null;
+}
+
+/** "switch to humanoid", "can you change to your human form", "back to the orb": which look, or null. */
+export function lookCommand(said: string): 'orb' | 'humanoid' | null {
+  const s = said
+    .toLowerCase()
+    .replace(/[^a-z ]/g, ' ')
+    .replace(/\b(hologram|sentinel|human (oid|void|form|version|mode|look|avatar))\b/g, 'humanoid')
+    .replace(/^\s*((ultron|please|hey|ok|okay) )*((can|could|will|would) you )?/, '');
+  // A short request that names the look. Questions and jobs about it go to the AI.
+  if (s.length > 70 || !/\b(humanoid|orb)\b/.test(s)) return null;
+  if (/\b(what|why|how|who|when|is|are|does|do|did|explain|tell|about|search|find|play|message|send|call|write|draw|picture|photo|video|buy|remind|remember|news|google|youtube|open the camera)\b/.test(s)) return null;
+  return /\borb\b(?!.*humanoid)|\b(off|close|stop|exit|quit|leave|disable|hide|remove)\b/.test(s) ? 'orb' : 'humanoid';
 }
 
 type Msg = { role: string; content: string };

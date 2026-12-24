@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraCommand, isBlack, shownLook, withImage } from './phone';
+import { cameraCommand, isBlack, lookCommand, shownLook, withImage } from './phone';
 
 describe('cameraCommand', () => {
   it.each([
@@ -20,6 +20,29 @@ describe('cameraCommand', () => {
   it.each(['what is in front of the camera', 'which camera should I buy', 'close the door', 'is my vision bad'])(
     'leaves a real question alone: %s',
     (said) => expect(cameraCommand(said, 'back')).toBeNull(),
+  );
+});
+
+describe('lookCommand', () => {
+  it.each([
+    ['Switch to humanoid.', 'humanoid'],
+    ['Ultron, can you switch to your humanoid form?', 'humanoid'],
+    ['change to human version please', 'humanoid'],
+    ['go back to humanoid', 'humanoid'],
+    ['turn on the hologram', 'humanoid'],
+    ['Turn into your humanoid version now', 'humanoid'],
+    ['I want you to transform into a humanoid', 'humanoid'],
+    ['switch from the orb to humanoid', 'humanoid'],
+    ['humanoid', 'humanoid'],
+    ['switch from humanoid to orb', 'orb'],
+    ['back to the orb', 'orb'],
+    ['turn off the humanoid', 'orb'],
+    ['exit sentinel mode', 'orb'],
+  ])('%s -> %s', (said, want) => expect(lookCommand(said)).toBe(want));
+
+  it.each(['are you a humanoid', 'what is the orb', 'search for humanoid robots', 'open the camera', 'are you human', 'close it'])(
+    'leaves other requests alone: %s',
+    (said) => expect(lookCommand(said)).toBeNull(),
   );
 });
 

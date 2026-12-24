@@ -3,8 +3,9 @@ import type React from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders, synthesizeSpeech, transcribeAudio } from '../lib/api';
-import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, onPhone, saveLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
+import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, lookCommand, onPhone, saveLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
+import { isHindi, replyIn } from '../lib/language';
 import { isBargeIn, isPastEcho } from '../lib/echo';
 import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, isOwnerBlob, type Verdict } from '../lib/voiceCheck';
 import { monthStats } from '../lib/supportStats';
@@ -63,6 +64,9 @@ const KOKORO_VOICES = [
   ['af_heart', 'Heart — American female'],
   ['af_bella', 'Bella — American female'],
 ] as const;
+
+/** "bm_george": the second letter says male or female. Android's own voice follows it. */
+const isMaleVoice = (id: string) => id[1] === 'm';
 
 type Settings = {
   accent: Accent;
@@ -909,9 +913,9 @@ export function UltronPage() {
         if (runId !== runIdRef.current) return resolve();
         const s = settingsRef.current;
         // Hindi needs a Hindi voice: an English one mangles it
-        const hindi = /[\u0900-\u097f]/.test(text);
+        const hindi = isHindi(text);
         // Android's WebView has no speechSynthesis: the phone's own voice instead.
-        if (onPhone()) return void speakNative(text, hindi ? 'hi-IN' : s.lang).catch(() => undefined).then(resolve);
+        if (onPhone()) return void speakNative(text, hindi ? 'hi-IN' : s.lang, isMaleVoice(s.kokoroVoice), s.rate).catch(() => undefined).then(resolve);
         const u = new SpeechSynthesisUtterance(text);
         const v = hindi ? speechSynthesis.getVoices().find((x) => x.lang === 'hi-IN') : pickBrowserVoice(s.browserVoice);
         if (v) u.voice = v;
@@ -965,8 +969,10 @@ export function UltronPage() {
         abortRef.current = null;
         return go('idle');
       }
-      const command = onPhone() ? parseCommand(text, isSynced()) : null;
-      const did = (onPhone() && !isSynced() && memoryCommand(text)) || (command && (await runCommand(command)));
+      const newLook = onPhone() ? lookCommand(text) : null;
+      if (newLook) setLook(newLook);
+      const command = onPhone() && !newLook ? parseCommand(text, isSynced()) : null;
+      const did = (newLook && (newLook === 'orb' ? 'Back to the orb.' : 'Switching to my humanoid form.')) || (onPhone() && !isSynced() && memoryCommand(text)) || (command && (await runCommand(command)));
       if (runId !== runIdRef.current) return;
       if (did) {
         say({ role: 'ultron', text: did });
@@ -1010,7 +1016,8 @@ export function UltronPage() {
       // Away from the PC the phone looks things up itself; linked, the PC's brain does.
       const known = onPhone() && !isSynced() ? (visionRef.current ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal)) : '';
       if (runId !== runIdRef.current) return;
-      const messages = [{ role: 'system', content: systemPrompt(s) + known }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
+      const language = replyIn(text, s.lang);
+      const messages = [{ role: 'system', content: systemPrompt(s) + known + language }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
 
       // Sentences are voiced as soon as they complete, in order, so speech
       // starts long before the whole reply has been generated.
@@ -1165,7 +1172,7 @@ export function UltronPage() {
         setLocal(route.name === 'Gemma');
         try {
           // Gemma gets the short rules and no worked example: every word costs it time.
-          const asked = route.name === 'Gemma' ? [{ role: 'system', content: systemPrompt(s, true) + known }, ...historyRef.current.slice(-HISTORY_LIMIT)] : messages;
+          const asked = route.name === 'Gemma' ? [{ role: 'system', content: systemPrompt(s, true) + known + language }, ...historyRef.current.slice(-HISTORY_LIMIT)] : messages;
           for await (const delta of answer(route, asked, image, abort.signal)) {
             if (runId !== runIdRef.current) return;
             feed(delta);
@@ -2255,6 +2262,7 @@ export function UltronPage() {
               </select>
             </label>
 
+            {(!onPhone() || isSynced()) && (
             <label>
               Voice engine
               <select value={settings.engine} onChange={(e) => update({ engine: e.target.value as Settings['engine'] })}>
@@ -2263,8 +2271,17 @@ export function UltronPage() {
                 <option value="kokoro">Kokoro (local, ~3 s per sentence)</option>
               </select>
             </label>
+            )}
 
-            {settings.engine === 'browser' ? (
+            {onPhone() && !isSynced() ? (
+              <label>
+                Voice
+                <select value={isMaleVoice(settings.kokoroVoice) ? 'bm_george' : 'bf_emma'} onChange={(e) => update({ kokoroVoice: e.target.value })}>
+                  <option value="bm_george">Male</option>
+                  <option value="bf_emma">Female</option>
+                </select>
+              </label>
+            ) : settings.engine === 'browser' ? (
               <label>
                 Voice
                 <select value={settings.browserVoice} onChange={(e) => update({ browserVoice: e.target.value })}>

@@ -11,6 +11,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Base64
 import android.webkit.WebView
 import app.tauri.PermissionState
@@ -40,6 +41,8 @@ class ListenArgs {
 class SpeakArgs {
     var text: String = ""
     var lang: String = "en-US"
+    var male: Boolean = true
+    var rate: Float = 1f
 }
 
 @InvokeArg
@@ -65,6 +68,7 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     private var disconnects = 0 // error 11s in a row, without a sentence in between
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private val chosen = HashMap<String, Voice?>() // looked up once: a phone has hundreds of voices
     private val speaking = ConcurrentHashMap<String, Invoke>()
 
     override fun load(webView: WebView) {
@@ -174,6 +178,27 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
         })
     }
 
+    /** The voice you chose in Settings. Where the phone has none, its usual one, lowered or raised. */
+    private fun choose(t: TextToSpeech, want: Locale, male: Boolean) {
+        // Without that language Android silently keeps the last one: English read by a Hindi voice.
+        val locale = if (t.setLanguage(want) >= TextToSpeech.LANG_AVAILABLE) want else Locale.US.also { t.language = it }
+        val key = "$locale $male"
+        if (key !in chosen) {
+            val all = runCatching { t.voices.orEmpty().filterNotNull() }.getOrDefault(emptyList())
+                .filter { TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
+            val best = VoiceRules.pick(all.map { VoiceInfo(it.name, iso(it.locale), land(it.locale), it.quality, it.isNetworkConnectionRequired) },
+                iso(locale), land(locale), male)
+            chosen[key] = all.firstOrNull { it.name == best?.name }
+        }
+        val voice = chosen[key]
+        val found = voice != null && t.setVoice(voice) == TextToSpeech.SUCCESS
+        val sex = if (found) male else runCatching { t.voice?.name }.getOrNull()?.let { VoiceRules.isMale(it) }
+        t.setPitch(if (sex == male) 1f else if (male) 0.75f else 1.2f)
+    }
+
+    private fun iso(l: Locale) = runCatching { l.isO3Language }.getOrDefault(l.language)
+    private fun land(l: Locale) = runCatching { l.isO3Country }.getOrDefault(l.country)
+
     @Command
     fun speak(invoke: Invoke) {
         val args = invoke.parseArgs(SpeakArgs::class.java)
@@ -182,7 +207,8 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject("Text-to-speech is not ready")
             return
         }
-        t.language = Locale.forLanguageTag(args.lang)
+        choose(t, Locale.forLanguageTag(args.lang), args.male)
+        t.setSpeechRate(args.rate.coerceIn(0.5f, 2f))
         val id = UUID.randomUUID().toString()
         speaking[id] = invoke
         t.speak(args.text, TextToSpeech.QUEUE_ADD, null, id)
