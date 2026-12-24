@@ -234,8 +234,8 @@ export const es: Dictionary = {
     'Activado, solo esta ventana puede modificar o reiniciar a Ultron. Una copia no tiene la clave, así que no puede hacerse pasar por la tuya. Desactivado, Ultron queda abierto para cualquiera.',
   'Phone': 'Teléfono',
   'Pair my phone': 'Vincular mi teléfono',
-  'On the phone: Ultron, Settings, Scan the QR code. The phone also gets your AI keys (nothing else), so keep this code to yourself.':
-    'En el teléfono: Ultron, Settings, Scan the QR code. El teléfono también recibe tus claves de IA (nada más), así que no compartas este código.',
+  'On the phone: Ultron, Settings, Your PC, Linked to my PC, Scan the QR code. The phone also gets your AI keys (nothing else), so keep this code to yourself.':
+    'En el teléfono: Ultron, Settings, Your PC, Linked to my PC, Scan the QR code. El teléfono también recibe tus claves de IA (nada más), así que no compartas este código.',
   'PC address:': 'Dirección del PC:',
   'install Tailscale, sign in, then press Pair again': 'instala Tailscale, inicia sesión y pulsa Vincular otra vez',
   'Pairing key:': 'Clave de vinculación:',
