@@ -33,7 +33,7 @@ click "Name"                 tap the control with exactly that name from the lis
 click #N                     only for a control that has a number and no name; same name twice: click #N "Name"
 type #N "text"               replace the text in field N
 press back | home | enter | notifications
-scroll down | scroll up      add #N to scroll inside control N; "swipe up" (next video) is scroll down
+scroll down | scroll up      add #N to scroll inside control N; "swipe up" (next video) is scroll down, "swipe down" (video before) is scroll up
 wait MS                      at most 3000
 done "summary"               the request is finished, or can't be done: one short sentence
 
