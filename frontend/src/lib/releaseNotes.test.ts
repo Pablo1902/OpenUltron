@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { version } from '../../../android/src-tauri/tauri.conf.json';
 import { NOTES, notesSeen, unseenNotes } from './releaseNotes';
+
+// A glob, not an import: the Docker image builds the page without the android folder.
+const [version] = Object.values(import.meta.glob<string>('../../../android/src-tauri/tauri.conf.json', { eager: true, import: 'version' }));
 
 const store = new Map<string, string>();
 beforeEach(() => {
