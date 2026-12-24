@@ -643,12 +643,37 @@ def _local_payload(messages: list[dict[str, Any]], *, stream: bool) -> dict[str,
     }
 
 
+# Nothing is listening. Windows takes about 2.3 s to refuse a closed local port, longer
+# than the 2 s connect timeout, so there it shows up as ConnectTimeout.
+_UNREACHABLE = (httpx.ConnectError, httpx.ConnectTimeout)
+
+
 def _skip_dead_omniroute(url: str, headers: dict[str, str]) -> bool:
     return (
         not headers
         and url == f"{OMNIROUTE}/v1/chat/completions"
         and time.monotonic() < _OMNIROUTE_DOWN_UNTIL
     )
+
+
+class _NoBrain(httpx.ConnectError):
+    """Neither the cloud nor the local model answered; the text is for the user."""
+
+
+class _NoLocalModel(_NoBrain):
+    """Ollama is running, but LOCAL_MODEL was never pulled."""
+
+
+def _check_local(r: httpx.Response) -> None:
+    """raise_for_status, but a missing model (Ollama's 404) says how to get it."""
+    try:
+        r.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 404:
+            raise
+        raise _NoLocalModel(
+            f"My offline model isn't installed. Run: ollama pull {LOCAL_MODEL}"
+        ) from exc
 
 
 def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
@@ -658,7 +683,7 @@ def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
         json=_local_payload(messages, stream=False),
         timeout=httpx.Timeout(120, connect=2.0),
     )
-    r.raise_for_status()
+    _check_local(r)
     _BRAIN.update(model=LOCAL_MODEL, ms=int((time.time() - t) * 1000))
     content = (r.json().get("message") or {}).get("content") or ""
     return {"role": "assistant", "content": content}
@@ -674,7 +699,7 @@ def _local_stream(messages: list[dict[str, Any]]):
         json=_local_payload(messages, stream=True),
         timeout=httpx.Timeout(120, connect=2.0, read=60),
     ) as r:
-        r.raise_for_status()
+        _check_local(r)
         for line in r.iter_lines():
             if not line.strip():
                 continue
@@ -726,7 +751,7 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
         if (
             not headers
             and url == f"{OMNIROUTE}/v1/chat/completions"
-            and isinstance(exc, httpx.ConnectError)
+            and isinstance(exc, _UNREACHABLE)
         ):
             _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
         logger.warning(
@@ -769,10 +794,6 @@ def _unsigned(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         else m
         for m in messages
     ]
-
-
-class _NoBrain(httpx.ConnectError):
-    """Neither the cloud nor the local model answered; the text is for the user."""
 
 
 def _why_no_brain(exc: Exception, headers: dict[str, str]) -> str:
@@ -889,7 +910,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
         if (
             not headers
             and url == f"{OMNIROUTE}/v1/chat/completions"
-            and isinstance(exc, httpx.ConnectError)
+            and isinstance(exc, _UNREACHABLE)
         ):
             _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
         if not local_down:
@@ -900,6 +921,14 @@ def _chat_stream(  # -> Generator[str, None, dict]
             )
             try:
                 return (yield from _local_stream(messages))
+            except _NoLocalModel:
+                logger.warning("Local %s isn't installed", LOCAL_MODEL)
+                # OmniRoute isn't running (an offline setup): the missing model is
+                # the problem to fix. Otherwise the cloud's own error says more.
+                if url == f"{OMNIROUTE}/v1/chat/completions" and isinstance(
+                    exc, _UNREACHABLE
+                ):
+                    raise
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.HTTPStatusError):
                 logger.warning("Local %s isn't available", LOCAL_MODEL)
         # Nothing answered. OmniRoute (with a key or not) retries by itself.
@@ -2218,7 +2247,11 @@ def ultron_reply(req: _ReplyRequest, request: Request) -> dict[str, Any]:
     _check(request, json_body=True)
     if _unverified_spoken_reply(req.conversation_id, req.spoken, req.messages):
         return {"text": _UNVERIFIED.strip(), "draft_pending": True}
-    text, pending = reply(req.conversation_id, req.messages)
+    try:
+        text, pending = reply(req.conversation_id, req.messages)
+    except _NoBrain as exc:
+        logger.warning("Ultron reply failed: %s", exc)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     from ultron.server import assistant_tools
 
     assistant_tools.remember_said(text)
