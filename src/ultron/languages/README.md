@@ -23,5 +23,8 @@ letters, used to pick the voice), `send` and `delete` (buttons that need a yes f
 `search` (boxes where Enter is harmless), `password` (fields never typed into) and
 `checked_by`.
 
+Before comparing, Ultron joins each accent with its letter (Unicode NFC) and turns every
+run of spaces into one, so write phrases that way.
+
 English comes first, then the other packs in alphabetical order. Phrases never need to
 be escaped for the `\b` boundaries around them.

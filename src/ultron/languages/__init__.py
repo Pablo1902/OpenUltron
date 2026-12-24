@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,13 @@ def phrases(kind: str) -> str:
     return "|".join(
         p[kind] for p in packs().values() if p.get("checked_by") and p.get(kind)
     )
+
+
+def plain(text: str) -> str:
+    """The text as the packs are written: every accent in one character (some apps and
+    keyboards send a letter plus a mark, which looks the same) and single spaces.
+    Anything compared with a pack's words goes through here first."""
+    return " ".join(unicodedata.normalize("NFC", text).split())
 
 
 @lru_cache(maxsize=8)

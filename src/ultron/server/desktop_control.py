@@ -207,15 +207,26 @@ _SEARCH_BOX = re.compile(r"search|address|find|filter|url|go to", re.I)
 
 # The user's apps may be in any language: the packs' own words count as well.
 def _is_risky(name: str) -> bool:
+    name = languages.plain(name)
     return bool(_RISKY.search(name) or languages.guard("send", "delete").search(name))
 
 
 def _is_outbound(name: str) -> bool:
+    name = languages.plain(name)
     return bool(_OUTBOUND.search(name) or languages.guard("send").search(name))
 
 
 def _is_search(name: str) -> bool:
+    name = languages.plain(name)
     return bool(_SEARCH_BOX.search(name) or languages.guard("search").search(name))
+
+
+def _is_secret(field: str) -> bool:
+    field = languages.plain(field)
+    return bool(
+        re.search(r"pass(word|code)|\bpin\b|otp|cvv|card number", field, re.I)
+        or languages.guard("password").search(field)
+    )
 
 
 # Spellings press() treats as the same key, so the approval check sees them too.
@@ -1211,9 +1222,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 str(args.get("text", ""))[:2000],
                 str(args.get("field", "") or "").strip(),
             )
-            if re.search(
-                r"pass(word|code)|\bpin\b|otp|cvv|card number", field, re.I
-            ) or languages.guard("password").search(field):
+            if _is_secret(field):
                 return "I don't type passwords, PINs, codes or card numbers. Please type that yourself."
             if args.get("id") is not None:
                 ctrl, why = _numbered(win, args["id"])
