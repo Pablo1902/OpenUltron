@@ -138,6 +138,7 @@ class PilotService : AccessibilityService() {
                 same = if (line.trim() + screen.text == last) same + 1 else 1
                 last = line.trim() + screen.text
                 if (same >= 3 && step.cmd == "open" && screen.pkg != packageName) return "${appName(screen.pkg)} is open, but I couldn't work out the next step, so I stopped."
+                if (same >= 3 && did.last().endsWith(OPEN_ALREADY)) return "${step.text} is open. Tell me if there's more to do."
                 if (same >= 3) return "I tried ${line.trim().take(40)} three times and nothing changed, so I stopped."
                 show(line.trim().take(60), listOf("STOP"))
                 val result = act(step, screen)
@@ -254,7 +255,8 @@ class PilotService : AccessibilityService() {
                 val drafted = screen.items.any { it.node.isEditable && it.node.refresh() && !it.node.isShowingHintText && !it.node.text.isNullOrBlank() && !PilotRules.enterIsSafe(it.label, codeName(it.node)) }
                 if (!n.isEditable && PilotRules.risky(label, codeName(n), drafted) && !yes("Tap \"${label.ifEmpty { "a button with no name" }}\" in ${appName(item.pkg)}?"))
                     throw Stopped("Okay, I didn't do it.")
-                if (n.refresh() && (press(n) || tap(n))) "tapped \"${PilotRules.redact(label)}\"" else "the tap didn't work"
+                val already = if (n.isSelected) OPEN_ALREADY else ""
+                if (n.refresh() && (press(n) || tap(n))) "tapped \"${PilotRules.redact(label)}\"$already" else "the tap didn't work"
             }
             "type" -> {
                 val n = item!!.node
@@ -429,6 +431,7 @@ class PilotService : AccessibilityService() {
     companion object {
         const val ROUNDS = 25 // screens looked at per request
         private const val NO_APP = "no app called"
+        private const val OPEN_ALREADY = ", which was already selected: if that is all the request asked for, say done"
         @Volatile var on: PilotService? = null
     }
 }

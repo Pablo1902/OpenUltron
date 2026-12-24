@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraCommand, isBlack, LOOK_TAG, lookCommand, shownLook, withImage } from './phone';
+import { cameraCommand, askedLook, isBlack, lookCommand, shownLook, withImage } from './phone';
 
 describe('cameraCommand', () => {
   it.each([
@@ -42,6 +42,7 @@ describe('lookCommand', () => {
     ['turn on OB mode', 'orb'],
     ['Turn on orb mode.', 'orb'],
     ['OB mode', 'orb'],
+    ['give me the orbmode back', 'orb'],
     ['or mode', 'orb'],
     ['switch to all mode', 'orb'],
     ['go back to orbs', 'orb'],
@@ -62,9 +63,12 @@ describe('lookCommand', () => {
 });
 
 it('reads the look the AI chose', () => {
-  expect('[look:orb]'.match(LOOK_TAG)?.[1]).toBe('orb');
-  expect('Of course. [Look: Humanoid]'.match(LOOK_TAG)?.[1]).toBe('Humanoid');
-  expect('Take a look: orb weavers are spiders.'.match(LOOK_TAG)).toBeNull();
+  expect(askedLook('[look:orb]')).toBe('orb');
+  expect(askedLook('Of course. [Look: Humanoid]')).toBe('humanoid');
+  expect(askedLook('Back to the red orb.')).toBe('orb'); // said without the tag, so nothing had changed
+  expect(askedLook('Switching to my humanoid form.')).toBe('humanoid');
+  expect(askedLook('Take a look: orb weavers are spiders.')).toBeNull();
+  expect(askedLook('I can go back to the orb if you like.')).toBeNull();
 });
 
 describe('withImage', () => {

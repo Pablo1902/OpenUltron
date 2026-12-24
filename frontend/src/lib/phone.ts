@@ -220,6 +220,7 @@ export function lookCommand(said: string): 'orb' | 'humanoid' | null {
     .replace(/ह्यू?मै?नॉ?[^ ]*ड|होलोग्राम|इंसान(?= मोड)/g, 'humanoid')
     .replace(/मोड/g, 'mode')
     .replace(/[^a-z ]/g, ' ')
+    .replace(/\b(orb|ob|humanoid)mode\b/g, '$1 mode')
     .replace(/\b(do|kar do|karo|kar|de do|ho jao|ban ?jao|jao|me|mein|main) *$/, '') // "orb mode kar do"
     .replace(/\b(humanoids|hologram|sentinel|human (oid|void|id|form|version|mode|look|avatar)|(humanity|humane|human eyed|android) (mode|form|look))\b/g, 'humanoid')
     // Speech recognition writes "orb" as one of these. Only before "mode", where they mean nothing else.
@@ -232,8 +233,11 @@ export function lookCommand(said: string): 'orb' | 'humanoid' | null {
   return /\borb\b(?!.*humanoid)|\b(off|close|stop|exit|quit|leave|disable|hide|remove)\b/.test(s) ? 'orb' : 'humanoid';
 }
 
-/** The AI answers with this when it understood a wish for another look that lookCommand missed. */
-export const LOOK_TAG = /\[look: ?(orb|humanoid)\]/i;
+/** The AI answers with this when it understood a wish for another look that lookCommand missed. Now and then it copies our own words from the talk so far: they count too, or it would claim a switch that didn't happen. */
+export const askedLook = (reply: string): 'orb' | 'humanoid' | null => {
+  const m = reply.match(/\[look: ?(orb|humanoid)\]|^\W*(?:back to the (?:red |neural )?(orb)|switching to my (humanoid) form)\b/i);
+  return m ? ((m[1] ?? m[2] ?? m[3]).toLowerCase() as 'orb' | 'humanoid') : null;
+};
 export const LOOK_SAID = { orb: 'Back to the orb.', humanoid: 'Switching to my humanoid form.' };
 
 type Msg = { role: string; content: string };
