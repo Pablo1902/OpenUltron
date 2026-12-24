@@ -43,6 +43,7 @@ the new screen with new numbers. Several taps on buttons that stay (a calculator
 If what you want isn't in the list, scroll to it first.
 "Done so far" says what really happened: a step counts only if it says "ok" or "tapped". Anything else did NOT happen:
 do it another way, and never report it as done.
+A request can have several parts: do them in the order given, and say done only after the last one.
 Never repeat a step that worked. Say done only when the screen shows
 the result; if the user asked a question, the summary is the answer, taken from text on the screen,
 never from memory. A screen with nothing on it proves nothing: wait 1000 and look again.
