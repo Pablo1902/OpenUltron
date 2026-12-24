@@ -15,6 +15,7 @@ import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
 import { PhoneHud, useBack, type Sheet } from '../components/PhoneHud';
+import { UpdateRow, UpdateSheet, useUpdate } from '../components/PhoneUpdate';
 import { LinkQr, PhoneLinkSettings, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
@@ -1004,7 +1005,7 @@ export function UltronPage() {
       // knows that turn happened (otherwise it redoes old requests).
       const h = historyRef.current;
       if (h.length && h[h.length - 1].role === 'user')
-        h.push({ role: 'assistant', content: `${replyRef.current} (cut off: the user spoke again)`.trim() });
+        h.push({ role: 'assistant', content: `${replyRef.current.trimEnd()}…` });
       replyRef.current = '';
       historyRef.current.push({ role: 'user', content: text });
       // A worked example pins the persona harder than the system prompt alone:
@@ -1438,8 +1439,9 @@ export function UltronPage() {
     window.addEventListener('offline', warm);
     return () => window.removeEventListener('offline', warm);
   }, [link, setup]);
-  useBack(onPhone() && (!!pilotCard || support || vision || !!sheet || showSettings || scan || !!setup), () =>
-    support ? closeSupport() : pilotCard ? setPilotCard(null) : scan ? setScan(false) : setup === 'start' ? closeSetup() : setup ? setSetup('start') : showSettings ? setShowSettings(false) : sheet ? setSheet(null) : setVision(false),
+  const updates = useUpdate(phase === 'idle' && !flying && !(pilotCard || support || vision || sheet || showSettings || scan || setup));
+  useBack(onPhone() && (updates.open || !!pilotCard || support || vision || !!sheet || showSettings || scan || !!setup), () =>
+    updates.open ? updates.close() : support ? closeSupport() : pilotCard ? setPilotCard(null) : scan ? setScan(false) : setup === 'start' ? closeSetup() : setup ? setSetup('start') : showSettings ? setShowSettings(false) : sheet ? setSheet(null) : setVision(false),
   );
 
   useEffect(() => {
@@ -1740,6 +1742,7 @@ export function UltronPage() {
           sheet={sheet}
           onSheet={setSheet}
           waking={look === 'humanoid' && !headReady && !vision}
+          update={!!updates.update}
           onLook={() => setLook(look === 'orb' ? 'humanoid' : 'orb')}
           onVision={() => setVision((v) => !v)}
           onSettings={() => setShowSettings(true)}
@@ -2186,6 +2189,7 @@ export function UltronPage() {
               </button>
             </div>
 
+            {onPhone() && <UpdateRow s={updates} />}
             {onPhone() && (
               <PhoneLinkSettings link={phoneLink} linked={link === 'synced'} onChange={setPhoneLink} onSave={savePhoneLink} onScan={() => (setVision(false), setScan(true))}
                 onSetup={() => setSetup('start')}

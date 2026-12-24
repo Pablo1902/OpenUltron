@@ -1,7 +1,7 @@
 package com.ultron.phone
 
 /** One voice of the phone's text-to-speech, without Android types, so a plain test can check the choice. */
-data class VoiceInfo(val name: String, val lang: String, val country: String, val quality: Int, val network: Boolean)
+data class VoiceInfo(val name: String, val lang: String, val country: String, val quality: Int, val network: Boolean, val installed: Boolean = true)
 
 /** Which voice speaks. Android doesn't say whether a voice is male, so its name has to tell. */
 object VoiceRules {
@@ -22,9 +22,12 @@ object VoiceRules {
         }
     }
 
-    /** The best installed voice of that language and sex: the same country first, then offline, then quality. */
+    /**
+     * The best voice of that language and sex: the same country first, then offline, then quality.
+     * An offline voice still to be downloaded stays silent; its online twin speaks meanwhile.
+     */
     fun pick(voices: List<VoiceInfo>, lang: String, country: String, male: Boolean): VoiceInfo? =
-        voices.filter { it.lang == lang && isMale(it.name) == male }
+        voices.filter { it.lang == lang && isMale(it.name) == male && (it.installed || it.network) }
             .sortedBy { it.name }
             .maxWithOrNull(compareBy({ it.country == country }, { !it.network }, { it.quality }))
 }

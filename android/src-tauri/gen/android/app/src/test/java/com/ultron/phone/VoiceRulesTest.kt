@@ -20,6 +20,12 @@ class VoiceRulesTest {
     @Test fun anotherCountryBeforeTheWrongSex() =
         assertEquals("en-gb-x-gbb-local", VoiceRules.pick(phone.filter { "en-in" !in it.name }, "eng", "IND", true)?.name)
 
+    @Test fun onlineUntilTheOfflineOneIsDownloaded() {
+        val fresh = listOf(v("en-in-x-end-local", "eng", "IND").copy(installed = false), v("en-in-x-end-network", "eng", "IND", true).copy(installed = false))
+        assertEquals("en-in-x-end-network", VoiceRules.pick(fresh, "eng", "IND", true)?.name)
+        assertNull(VoiceRules.pick(fresh.take(1), "eng", "IND", true))
+    }
+
     @Test fun neverAnotherLanguage() = assertNull(VoiceRules.pick(phone, "por", "BRA", true))
 
     @Test fun namesOfOtherMakers() {

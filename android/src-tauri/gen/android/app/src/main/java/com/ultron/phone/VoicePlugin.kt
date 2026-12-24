@@ -68,7 +68,11 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     private var disconnects = 0 // error 11s in a row, without a sentence in between
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private val chosen = HashMap<String, Voice?>() // looked up once: a phone has hundreds of voices
+    private val chosen = ConcurrentHashMap<String, Voice>() // looked up once: a phone has hundreds of voices
+    private val broken = ConcurrentHashMap.newKeySet<String>() // voices that failed since the app opened
+    private val sentences = ConcurrentHashMap<String, Pair<SpeakArgs, Voice?>>() // what is being said, in which chosen voice
+    @Volatile private var using: Voice? = null
+    @Volatile private var onlineAgain = 0L // no internet: leave the online voices alone until then
     private val speaking = ConcurrentHashMap<String, Invoke>()
 
     override fun load(webView: WebView) {
@@ -76,10 +80,10 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
             ttsReady = status == TextToSpeech.SUCCESS
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String) {}
-                override fun onDone(id: String) { speaking.remove(id)?.resolve() }
+                override fun onDone(id: String) = finish(id)
                 @Deprecated("Deprecated in Java")
-                override fun onError(id: String) { speaking.remove(id)?.resolve() }
-                override fun onStop(id: String, interrupted: Boolean) { speaking.remove(id)?.resolve() }
+                override fun onError(id: String) = failed(id)
+                override fun onStop(id: String, interrupted: Boolean) = finish(id)
             })
         }
     }
@@ -183,17 +187,47 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
         // Without that language Android silently keeps the last one: English read by a Hindi voice.
         val locale = if (t.setLanguage(want) >= TextToSpeech.LANG_AVAILABLE) want else Locale.US.also { t.language = it }
         val key = "$locale $male"
-        if (key !in chosen) {
-            val all = runCatching { t.voices.orEmpty().filterNotNull() }.getOrDefault(emptyList())
-                .filter { TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
-            val best = VoiceRules.pick(all.map { VoiceInfo(it.name, iso(it.locale), land(it.locale), it.quality, it.isNetworkConnectionRequired) },
-                iso(locale), land(locale), male)
-            chosen[key] = all.firstOrNull { it.name == best?.name }
-        }
-        val voice = chosen[key]
-        val found = voice != null && t.setVoice(voice) == TextToSpeech.SUCCESS
-        val sex = if (found) male else runCatching { t.voice?.name }.getOrNull()?.let { VoiceRules.isMale(it) }
+        val voice = chosen[key] ?: find(t, locale, male)?.also { if (!it.isNetworkConnectionRequired) chosen[key] = it }
+        using = voice?.takeIf { t.setVoice(it) == TextToSpeech.SUCCESS }
+        val sex = if (using != null) male else runCatching { t.voice?.name }.getOrNull()?.let { VoiceRules.isMale(it) }
         t.setPitch(if (sex == male) 1f else if (male) 0.75f else 1.2f)
+    }
+
+    private fun find(t: TextToSpeech, locale: Locale, male: Boolean): Voice? {
+        val all = runCatching { t.voices.orEmpty().filterNotNull() }.getOrDefault(emptyList())
+            .filter { it.name !in broken && (!it.isNetworkConnectionRequired || System.currentTimeMillis() > onlineAgain) }
+        val best = VoiceRules.pick(all.map {
+            VoiceInfo(it.name, iso(it.locale), land(it.locale), it.quality, it.isNetworkConnectionRequired,
+                TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty())
+        }, iso(locale), land(locale), male)
+        return all.firstOrNull { it.name == best?.name }
+    }
+
+    /** One sentence. A voice that turns out not to work is left out from then on, and the sentence said again. */
+    private fun say(id: String, args: SpeakArgs) {
+        val t = tts ?: return
+        synchronized(speaking) {
+            choose(t, Locale.forLanguageTag(args.lang), args.male)
+            t.setSpeechRate(args.rate.coerceIn(0.5f, 2f))
+            sentences[id] = args to using
+            if (t.speak(args.text, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) failed(id)
+        }
+    }
+
+    private fun failed(id: String) {
+        val (args, voice) = sentences.remove(id) ?: return finish(id)
+        if (voice == null || !speaking.containsKey(id)) return finish(id) // the usual voice failed too, or you stopped it
+        if (voice.isNetworkConnectionRequired) onlineAgain = System.currentTimeMillis() + 60_000
+        else {
+            broken.add(voice.name)
+            chosen.values.removeAll { it.name == voice.name }
+        }
+        say(id, args)
+    }
+
+    private fun finish(id: String) {
+        sentences.remove(id)
+        speaking.remove(id)?.resolve()
     }
 
     private fun iso(l: Locale) = runCatching { l.isO3Language }.getOrDefault(l.language)
@@ -207,11 +241,9 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject("Text-to-speech is not ready")
             return
         }
-        choose(t, Locale.forLanguageTag(args.lang), args.male)
-        t.setSpeechRate(args.rate.coerceIn(0.5f, 2f))
         val id = UUID.randomUUID().toString()
         speaking[id] = invoke
-        t.speak(args.text, TextToSpeech.QUEUE_ADD, null, id)
+        say(id, args)
     }
 
     @Command
