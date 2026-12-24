@@ -102,6 +102,12 @@ class PilotService : AccessibilityService() {
         var last = ""
         var same = 0
         var doubted = false
+        // The app named first needs no AI to find it, and a slow one makes you wait.
+        PilotRules.firstApp(request, apps().map { it.first })?.let { app ->
+            show("open \"$app\"", listOf("STOP"))
+            did.add("open \"$app\" -> ${open(app, "")}")
+            settle()
+        }
         repeat(ROUNDS) {
             show("Looking", listOf("STOP"))
             var screen = read()
@@ -315,10 +321,12 @@ class PilotService : AccessibilityService() {
         }, null) && done.poll(2, TimeUnit.SECONDS) == true
     }
 
+    private fun apps() = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+
     private fun open(name: String, front: String): String {
         val site = Regex("""^(https?://)?([\w-]+(\.[\w-]+)+(/\S*)?)$""").find(name.trim())
         val intent = if (site != null) Intent(Intent.ACTION_VIEW, Uri.parse("https://" + site.groupValues[2])) else {
-            val apps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+            val apps = apps()
             val want = name.trim().lowercase()
             val (label, pkg) = apps.firstOrNull { it.first.lowercase() == want } ?: apps.filter { want in it.first.lowercase() || it.first.lowercase() in want }.maxByOrNull { it.first.length }
                 ?: return "no app called \"$name\" on this phone"

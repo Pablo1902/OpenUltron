@@ -6,14 +6,14 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
-    version: '1.0.5',
+    version: '1.0.6',
     items: [
       ['Updates from inside the app', 'Ultron tells you when a new version is out and installs it when you say so. Look yourself in Settings, About and help.'],
       ['New Settings', 'Every topic has its own page. Your AI keys are under AI and keys.'],
       ['The voice you choose', 'Male or female now also applies when Ultron speaks with your phone’s own voices.'],
       ['Your language', 'Ultron answers in the language you speak, English or Hindi.'],
       ['Your own look', 'The neural orb is the default. Choose another in Settings, Look and theme, or say “humanoid mode” and “orb mode”.'],
-      ['A quicker Pilot', 'It no longer waits for a busy AI at every step. It also swipes through video feeds and does every part of a longer request.'],
+      ['A quicker Pilot', 'It opens the app you name at once and no longer waits for a busy AI at every step. It also swipes through video feeds and does every part of a longer request.'],
       ['Fixed', 'The humanoid no longer stays black on phones short of memory, and the chat never claims it took a picture or sent a message.'],
     ],
   },

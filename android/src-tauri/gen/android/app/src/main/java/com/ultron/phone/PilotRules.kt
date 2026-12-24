@@ -30,6 +30,16 @@ object PilotRules {
         return null
     }
 
+    private val OPEN = Regex("""^\W*(?:please |can you |could you )?(?:open|launch|start)(?: up)?(?: the| my)? (.+)$""", RegexOption.IGNORE_CASE)
+    private val OPEN_HI = Regex("""^\W*(.+?)(?: app)? (?:kholo|khol do|kholiye|open karo|open kar do|खोलो|खोल दो|खोलिए)(.*)$""", RegexOption.IGNORE_CASE)
+    private val NEXT = Regex("""^(?: app)?(?:\W*$|,? (?:and|then|aur|phir|और|फिर) |, )""", RegexOption.IGNORE_CASE)
+
+    /** "Open Instagram and ...": the app of [apps] to open before any AI is asked, or null when it isn't that plain. */
+    fun firstApp(request: String, apps: List<String>): String? {
+        val said = OPEN.find(request.trim())?.groupValues?.get(1) ?: OPEN_HI.find(request.trim())?.let { it.groupValues[1] + it.groupValues[2] } ?: return null
+        return apps.filter { said.startsWith(it, ignoreCase = true) && NEXT.containsMatchIn(said.substring(it.length)) }.maxByOrNull { it.length }
+    }
+
     /** Why no AI answered, from the last code one of them sent. */
     fun silent(code: Int): String = when (code) {
         429, 402 -> "My AI's limit is used up for now. Try again later, or add another free key in Settings, AI and keys."

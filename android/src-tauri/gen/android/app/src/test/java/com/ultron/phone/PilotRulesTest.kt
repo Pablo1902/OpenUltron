@@ -102,6 +102,14 @@ class PilotRulesTest {
         assertTrue("$after ms", after < 250)
     }
 
+    @Test fun aPlainFirstAppNeedsNoAi() {
+        val apps = listOf("Instagram", "YouTube", "YouTube Music", "Camera", "Settings")
+        fun app(said: String) = PilotRules.firstApp(said, apps)
+        for (said in listOf("Open Instagram and open reels", "open instagram", "Please open Instagram, then go to reels", "launch Instagram app and like a post", "Instagram kholo aur reels dikhao", "Instagram खोलो")) assertEquals(said, "Instagram", app(said))
+        assertEquals("YouTube Music", app("open YouTube Music and play a song"))
+        for (said in listOf("open camera settings", "open the door", "like the post in Instagram", "open Instagrammer", "scroll down", "")) assertNull(said, app(said))
+    }
+
     @Test fun aSlowAiStillCounts() {
         assertEquals("slow", PilotRules.quickest(mutableListOf("slow", "broken"), 50, { error("no pause") }) { r -> if (r == "broken") error("away") else { Thread.sleep(300); r } })
     }
