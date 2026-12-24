@@ -83,7 +83,7 @@ export function UpdateSheet({ s }: { s: State }) {
   const { step, percent } = s;
   const loading = step === 'loading';
   return (
-    <div className="ph-scrim" onClick={s.close}>
+    <div className="ph-scrim up-over" onClick={s.close}>
       <style>{CSS}</style>
       <section className="ph-sheet ph-pilot up" role="dialog" aria-modal="true" aria-labelledby="up-title" onClick={(e) => e.stopPropagation()}>
         <button className="ph-ico up-x" onClick={s.close} aria-label={loading ? 'Close, the download goes on' : 'Close'}><X size={22} /></button>
@@ -105,7 +105,7 @@ export function UpdateSheet({ s }: { s: State }) {
         <button className="ph-start" disabled={loading} onClick={() => void s.go()}>
           {loading ? 'Downloading' : step === 'ready' ? 'Install' : step === 'failed' ? 'Try again' : 'Install now'}
         </button>
-        <button className="up-later" onClick={s.close}>{loading ? 'Hide' : 'Later'}</button>
+        <button className="up-later" autoFocus onClick={s.close}>{loading ? 'Hide' : 'Later'}</button>
       </section>
     </div>
   );
@@ -133,11 +133,12 @@ export function UpdateRow({ s }: { s: State }) {
 }
 
 const CSS = `
-.up{align-items:center;text-align:center;padding-top:28px}
+.up-over{position:fixed!important;z-index:12} /* over Settings too */
+.up{position:relative;align-items:center;text-align:center;padding-top:28px}
 .up-x{position:absolute!important;top:14px;right:12px}
 .up-ring{position:relative;flex:none;display:grid;place-items:center;width:112px;height:112px;margin-bottom:4px;color:var(--text)}
 .up-ring svg:first-child{position:absolute;inset:0;transform:rotate(-90deg);fill:none;stroke:color-mix(in srgb,var(--acc) 38%,#170808);stroke-width:5;stroke-dasharray:1.6 4.05}
-.up-ring .on{stroke:color-mix(in srgb,var(--acc) 60%,var(--warm));stroke-width:3;stroke-linecap:round;transition:stroke-dasharray .3s ease-out}
+.up-ring .on{stroke:color-mix(in srgb,var(--acc) 60%,var(--warm));stroke-width:3;stroke-linecap:round}
 .up-ring .on[stroke-dasharray^="0 "]{opacity:0}
 .up-ring b{font:300 30px/1 "Geist Variable",sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .up h2{font-size:26px;font-weight:400;letter-spacing:-.02em;padding:0 16px}
@@ -154,5 +155,5 @@ const CSS = `
 .jv-phone .jv-drawer .up-row .jv-reset{flex:none;height:48px;padding:0 18px;margin:0}
 .jv-phone .jv-drawer .up-row.on .jv-reset{border-color:transparent;background:var(--text);color:#1a0505}
 @media (max-width:359px){.up-row{flex-wrap:wrap}.up-row .jv-reset{width:100%}}
-@media (prefers-reduced-motion:reduce){.up-ring .on{transition:none}}
+@media (prefers-reduced-motion:reduce){.up-over,.up-over .up{animation:none}}
 `;

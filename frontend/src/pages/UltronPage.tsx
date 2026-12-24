@@ -2467,6 +2467,7 @@ export function UltronPage() {
           </aside>
         </div>
       )}
+      <UpdateSheet s={updates} />
     </div>
   );
 }
